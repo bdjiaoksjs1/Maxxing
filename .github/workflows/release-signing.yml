@@ -1,0 +1,152 @@
+name: Release build and SignPath signing
+
+# SignPath Foundation 免费开源签名工作流。
+# 审核通过后需要在仓库 Settings → Secrets and variables → Actions 配置：
+#   Secret:    SIGNPATH_API_TOKEN（SignPath API Token，Submitter 权限）
+#   Variables: SIGNPATH_ORGANIZATION_ID
+#              SIGNPATH_PROJECT_SLUG
+#              SIGNPATH_SIGNING_POLICY_SLUG
+#              SIGNPATH_ARTIFACT_CONFIGURATION_SLUG
+#
+# SignPath Artifact Configuration 的根元素应为 zip-file（Actions 上传的 artifact 是 zip）：
+#   <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+#     <zip-file>
+#       <pe-file path="Maxxing.exe">
+#         <authenticode-sign />
+#       </pe-file>
+#     </zip-file>
+#   </artifact-configuration>
+#
+# 每次发布都需要在 SignPath 中由 Approver 手动批准签名请求。
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（x.y.z，例如 3.1.4）"
+        required: true
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  build-sign-release:
+    runs-on: windows-latest
+    env:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          $v = "${{ github.event.inputs.version }}"
+          if ([string]::IsNullOrWhiteSpace($v)) {
+            $v = "${{ github.ref_name }}".TrimStart('v', 'V')
+          } else {
+            $v = $v.Trim().TrimStart('v', 'V')
+          }
+          if ($v -notmatch '^\d+\.\d+\.\d+$') {
+            throw "版本号必须是 x.y.z 格式，收到：$v"
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Publish stable single-file exe
+        shell: pwsh
+        run: |
+          dotnet publish src/ClearLens/ClearLens.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:DebugType=none -p:DebugSymbols=false `
+            -p:NuGetAudit=false `
+            -p:Version=${{ steps.version.outputs.version }} `
+            -p:FileVersion=${{ steps.version.outputs.version }}.0 `
+            -o staging
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = 'staging/Maxxing.exe'
+          if (-not (Test-Path -LiteralPath $exe)) { throw "找不到 $exe" }
+          Get-Item -LiteralPath $exe | Select-Object FullName, Length
+          (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+
+      - name: Upload unsigned artifact for SignPath
+        id: upload-unsigned-artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Maxxing-unsigned
+          path: staging/Maxxing.exe
+          if-no-files-found: error
+
+      - name: Submit signing request to SignPath
+        id: sign
+        if: env.SIGNPATH_API_TOKEN != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ env.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned-artifact.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Verify Authenticode signature
+        if: env.SIGNPATH_API_TOKEN != ''
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path signed -Recurse -Filter 'Maxxing.exe' | Select-Object -First 1
+          if (-not $exe) { throw "SignPath 返回的签名产物中找不到 Maxxing.exe" }
+          $sig = Get-AuthenticodeSignature -LiteralPath $exe.FullName
+          $sig | Select-Object Status, StatusMessage, @{n='Subject';e={$_.SignerCertificate.Subject}} | Format-List
+          if ($sig.Status -ne 'Valid') { throw "签名校验失败：$($sig.Status) $($sig.StatusMessage)" }
+          if (-not $sig.SignerCertificate) { throw "签名证书为空" }
+          if ($sig.SignerCertificate.Subject -notmatch 'SignPath Foundation') {
+            throw "签名者不是 SignPath Foundation：$($sig.SignerCertificate.Subject)"
+          }
+          Copy-Item -LiteralPath $exe.FullName -Destination 'staging/Maxxing.exe' -Force
+          $hash = (Get-FileHash -LiteralPath 'staging/Maxxing.exe' -Algorithm SHA256).Hash
+          "$hash  Maxxing.exe" | Set-Content -LiteralPath 'staging/Maxxing.exe.sha256' -Encoding ascii
+          "SIGNED_SHA256=$hash" >> $env:GITHUB_ENV
+
+      - name: Upload signed artifact
+        if: env.SIGNPATH_API_TOKEN != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: Maxxing-signed
+          path: |
+            staging/Maxxing.exe
+            staging/Maxxing.exe.sha256
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') && env.SIGNPATH_API_TOKEN != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Maxxing v${{ steps.version.outputs.version }}（稳定版）
+          body: |
+            Maxxing v${{ steps.version.outputs.version }} 稳定版（单文件、自包含）。
+
+            Code signing policy: Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+            详见：https://github.com/bdjiaoksjs1/Maxxing#code-signing-policy
+
+            SHA-256: `${{ env.SIGNED_SHA256 }}`
+          files: |
+            staging/Maxxing.exe
+            staging/Maxxing.exe.sha256
+          fail_on_unmatched_files: true
+          generate_release_notes: true
