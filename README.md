@@ -6,8 +6,8 @@ Windows 上的软件更新核验、外设电量、解除占用与 AI 额度工�
 
 | 版本 | 发布位置 | 初始状态 | 数据目录 |
 | --- | --- | --- | --- |
-| **开发版** | Releases 里的 `Maxxing-Dev.exe`，给所有用户下载 | 全新空白状态：不读取、不迁移任何旧数据；AI 额度平台全部未配置，需要自己登录或填写凭据 | `%LOCALAPPDATA%\MaxxingDev` |
-| **正常版** | 作者本机自用，不对外发布 | 保留本机已有数据，自动读取本机的 WorkBuddy / DeepSeek Harness 数据并迁移旧版历史 | `%LOCALAPPDATA%\Maxxing` |
+| **稳定版 / 正常版** | GitHub Releases 的 `Maxxing.exe`（公开） | 保留本机已有数据，自动读取本机已有的 AI 平台数据并迁移旧版历史 | `%LOCALAPPDATA%\Maxxing` |
+| **开发版** | 仅作者本机自测（红色图标），不上传 GitHub | 全新空白状态：不读取、不迁移任何旧数据；AI 额度平台全部未配置，需要自己登录或填写凭据 | `%LOCALAPPDATA%\MaxxingDev` |
 
 仓库里只有源码和程序，不含任何作者本机的设置、历史、会话、设备信息、截图或凭据；凭据只保存在用户自己电脑的应用数据目录里，不会上传，也不会随安装包分发。
 
@@ -34,7 +34,7 @@ Windows 上的软件更新核验、外设电量、解除占用与 AI 额度工�
 2. 首次打开会自动扫描本机软件，通常 10–30 秒。
 3. 打开「AI 额度」，点击「配置更多平台」，在弹窗里选择想用的平台（例如 Kimi、OpenRouter、Codex 或 WorkBuddy），按提示登录或粘贴凭据，点「保存并刷新」即可点亮；未配置的平台不会出现在额度总览里。
 4. 结束受保护以外的进程、写桌面图标坐标这类动作，都需要管理员权限才生效。
-5. 点右上角 × 只是最小化到托盘；要完全退出，请右键托盘图标选「退出 Maxxing」。程序没有购买代码签名证书，第一次下载运行时 Windows 可能弹出 SmartScreen 蓝色提示，点「更多信息 → 仍要运行」即可。
+5. 点右上角 × 只是最小化到托盘；要完全退出，请右键托盘图标选「退出 Maxxing」。项目已申请 SignPath Foundation 的免费开源代码签名（见下方 Code signing policy）；在审核通过前，当前版本首次运行仍可能弹出 SmartScreen 蓝色提示，点「更多信息 → 仍要运行」即可。
 
 ## 判定规则
 
@@ -57,6 +57,16 @@ Windows 上的软件更新核验、外设电量、解除占用与 AI 额度工�
 - 所有数据留在本机应用数据目录，开发版为 `%LOCALAPPDATA%\MaxxingDev`，正常版为 `%LOCALAPPDATA%\Maxxing`。
 - AI 平台凭据只保存在本机的 `ai-provider-config.json`，只用于向你配置的平台官方接口发起额度查询，不上传到任何第三方服务器。
 - 扫描过程只读本机信息与公开的 winget 仓库，不上传任何内容；仓库与 Release 不包含作者的本地数据。
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [bdjiaoksjs1](https://github.com/bdjiaoksjs1)
+- Approvers: [bdjiaoksjs1](https://github.com/bdjiaoksjs1)
+- Privacy policy: [隐私](#隐私) — 所有数据留在本机，仅在你配置或主动操作时访问公开的 winget 仓库、GitHub Releases 或你配置的 AI 平台官方接口，不上传个人数据。
+
+本项目正在申请 SignPath Foundation 的免费开源代码签名；审核通过后，后续 GitHub Releases 中的 `Maxxing.exe` 将由 SignPath Foundation 证书签名，Windows 显示发布者为 SignPath Foundation。在审核通过之前，已发布的 v3.1.3 尚未签名。
 
 ## 源码与构建
 
