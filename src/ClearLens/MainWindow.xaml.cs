@@ -14,6 +14,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using ClearLens.Dialogs;
@@ -94,9 +95,28 @@ public partial class MainWindow : Window
     private bool _guardBusy;
     private OccupancyToastWindow? _toast;
 
+    #if DEV_EDITION
+    /// <summary>开发版统一换成红色背景图标，方便与正常版区分（窗口、任务栏、托盘和页面内 Logo）。</summary>
+    private void ApplyDevEditionIcon()
+    {
+        try
+        {
+            Icon = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/app_dev.ico", UriKind.Absolute));
+            var logo = new BitmapImage(new Uri("pack://application:,,,/Assets/app_dev.png", UriKind.Absolute));
+            ImgBrandLogo.Source = logo;
+            ImgAboutLogo.Source = logo;
+            ImgScanLogo.Source = logo;
+        }
+        catch { }
+    }
+#endif
+
     public MainWindow()
     {
         InitializeComponent();
+#if DEV_EDITION
+        ApplyDevEditionIcon();
+#endif
         UpdateStepList.ItemsSource = _updateSteps;
         ReleaseStepList.ItemsSource = _releaseSteps;
         _batteryTimer.Tick += (_, _) => RefreshBatteryData(silent: true);

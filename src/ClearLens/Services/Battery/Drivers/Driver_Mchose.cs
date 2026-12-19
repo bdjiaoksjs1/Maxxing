@@ -22,6 +22,8 @@ public static class Driver_Mchose
 
     private static bool IsA5Ultra(ushort vid, ushort pid) => vid == kA5UltraVid && pid == kA5UltraPid;
 
+    // 电量按固件原始 1% 读数显示，不套用 MCHOSE HUB 官方的 10% 档位取整。
+
     private static int ParseStatus(byte[] r, byte report, ushort vid, ushort pid, ref int level, ref int charging, ref int flags)
     {
         if (r.Length < 13 || r[0] != report || r[1] != (kCmdStatus ^ 0xFF)) return -1;

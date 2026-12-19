@@ -412,6 +412,15 @@ public partial class App : Application
             && PeripheralBrands.Match("flydigi:vader4", "Flydigi Vader 4 Pro")?.Key == "flydigi"
             && PeripheralBrands.Match("unknown:1", "普通设备") == null);
         Check("外设：飞智内置官方矢量标志", (BrandLogos.For("flydigi")?.Length ?? 0) > 200);
+        Check("外设：WGI 电池容量比换算为百分比",
+            ClearLens.Services.Battery.WgiBattery.PercentFromCapacity(700, 1000) == 70
+            && ClearLens.Services.Battery.WgiBattery.PercentFromCapacity(400, 1000) == 40
+            && ClearLens.Services.Battery.WgiBattery.PercentFromCapacity(1000, 1000) == 100
+            && ClearLens.Services.Battery.WgiBattery.PercentFromCapacity(100, 0) == -1);
+        Check("外设：蓝牙 Xbox 协议手柄识别（含飞智 045E:02FD）",
+            ClearLens.Services.Battery.Driver_Xinput.IsBluetoothXbox(0x045E, 0x02FD, 0x0002)
+            && !ClearLens.Services.Battery.Driver_Xinput.IsBluetoothXbox(0x045E, 0x02FD, 0x0000)
+            && !ClearLens.Services.Battery.Driver_Xinput.IsBluetoothXbox(0x37D7, 0x2401, 0x0002));
         Check("外设：原生轮询引擎登记了全部厂商驱动与回退", ClearLens.Services.Battery.BatteryEngine.Drivers.Count(d => d.Vendor) >= 50 && ClearLens.Services.Battery.BatteryEngine.Drivers.Any(d => !d.Vendor && d.Name.Contains("HID")));
 
         // --- 软件推荐 ---

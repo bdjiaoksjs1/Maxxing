@@ -52,7 +52,13 @@ public sealed class TrayIconService : IDisposable
     {
         try
         {
-            var res = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico"));
+            var res = System.Windows.Application.GetResourceStream(new Uri(
+#if DEV_EDITION
+                "pack://application:,,,/Assets/app_dev.ico"
+#else
+                "pack://application:,,,/Assets/app.ico"
+#endif
+            ));
             if (res?.Stream != null)
             {
                 using var s = res.Stream;

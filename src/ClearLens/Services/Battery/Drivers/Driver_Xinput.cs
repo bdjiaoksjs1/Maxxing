@@ -8,8 +8,7 @@ namespace ClearLens.Services.Battery;
 /// 可选的未文档化出口（ordinal 108，XInputGetCapabilitiesEx 扩展）用于回读手柄的 VID/PID，
 /// 以跳过已被厂商驱动占用的设备，并判断是否为 Xbox 360 协议手柄。
 /// 档位为粗略四档（Empty / Low / Medium / Full），以 LevelText 文字展示，百分比只填充电量条。
-///
-/// 说明：C++ 里还有一条 Windows.Gaming.Input（WinRT）精确电量路径 PollWgi，本沙盒未移植，原因见该私有方法注释。
+/// 精确电量由 Windows.Gaming.Input（WinRT）的 BatteryReport 路径 PollWgi 提供。
 /// </summary>
 public static class Driver_Xinput
 {
@@ -131,6 +130,10 @@ public static class Driver_Xinput
     private static bool IsXusbPad(ushort vid, ushort pid) =>
         vid == 0x045E && (pid == 0x028E || pid == 0x0719 || pid == 0x02A1);
 
+    // 蓝牙模式的 Xbox 协议手柄（含飞智等第三方伪装成 045E:02FD 的型号）：蓝牙固件常常不向系统上报电量。
+    internal static bool IsBluetoothXbox(ushort vid, ushort pid, ushort flags) =>
+        vid == 0x045E && pid == 0x02FD && (flags & 0x0002) != 0;
+
     // 哪些厂商的手柄经 Windows.Gaming.Input 上报真实电量：微软自家 Xbox One / Series 手柄、
     // Xbox（GIP）模式的 GameSir（如接收器上的 G7 Pro，3537:105E）、8BitDo 获 Xbox 授权的
     // Ultimate 3 Controller for Xbox（2DC8:2072，其接收器无 HID 接口）。
@@ -150,16 +153,31 @@ public static class Driver_Xinput
     };
 
     /// <summary>
-    /// Windows.Gaming.Input 精确电量读取（C++ PollWgi）未移植。
-    /// net10.0-windows 默认不携带 Windows.Gaming.Input 的 WinRT 投影程序集，契约又禁止新增 NuGet 包，
-    /// 因此无法在本类内直接调用 IRawGameControllerStatics / IBatteryReport。
-    /// 后续二选一：在 HidCore 层补一套 WinRT 原始 COM（roapi.dll 激活工厂 + 手写 vtable）封装，
-    /// 或引入 Microsoft.Windows.SDK.NET.Ref 投影包后按 C++ 逻辑接回。当前返回 0（无精确设备），thirdParty 计 0。
+    /// Windows.Gaming.Input 精确电量路径（对应 BatteryHub 的 PollWgi）：
+    /// 通过手写 WinRT COM 读取 RawGameController 的 BatteryReport。
+    /// 多数手柄只能给出 100 / 70 / 40 / 10 的粗略容量比，但对 Xbox 蓝牙手柄来说这是 Windows 唯一能读到的电量。
     /// </summary>
     private static int PollWgi(PollContext ctx, ref int thirdParty)
     {
         thirdParty = 0;
-        return 0;
+        int precise = 0;
+        List<DeviceStatus> found;
+        try { found = WgiBattery.ReadAll(); }
+        catch { return 0; }
+        foreach (var s in found)
+        {
+            var parts = s.Key.Split(':');
+            if (parts.Length != 3 || !ushort.TryParse(parts[1], System.Globalization.NumberStyles.HexNumber, null, out ushort vid) ||
+                !ushort.TryParse(parts[2], System.Globalization.NumberStyles.HexNumber, null, out ushort pid)) continue;
+            // Xbox 360 协议手柄在 WGI 里没有真实读数（部分第三方恒报 100%），交给下面的 XInput 粗略档位。
+            if (!WgiHasRealBattery(vid, pid)) continue;
+            if (ctx.IsClaimed(vid, pid)) continue;
+            s.Key = ctx.StableKey(s.Key);
+            ctx.Add(s, vid, pid);
+            precise++;
+            if (vid != 0x045E) thirdParty++;
+        }
+        return precise;
     }
 
     public static void Poll(PollContext ctx)
@@ -201,6 +219,27 @@ public static class Driver_Xinput
 
             XINPUT_BATTERY_INFORMATION pad = default;
             bool hasPad = Query(user, BATTERY_DEVTYPE_GAMEPAD, ref pad);
+
+            // 蓝牙 Xbox 手柄（例如飞智等第三方 045E:02FD）如果 WGI 也读不到电量，仍列出设备并说明原因，
+            // 避免用户看到系统“已连接”而 Maxxing 里却完全找不到手柄。
+            bool wgiCovered = ctx.Out.Any(o => o.Vid == 0x045E &&
+                o.Key.StartsWith("wgi:045E:" + cx.pid.ToString("X4"), StringComparison.OrdinalIgnoreCase));
+            if (!hasPad && knownPad && !wgiCovered && IsBluetoothXbox(cx.vid, cx.pid, cx.caps.Flags))
+            {
+                ctx.Out.Add(new DeviceStatus
+                {
+                    Key = ctx.StableKey("xinput:" + user + ":bt-no-battery"),
+                    Name = "Xbox 无线控制器",
+                    Kind = DeviceKind.Gamepad,
+                    Via = "Bluetooth",
+                    Percent = -1,
+                    Connected = true,
+                    Detail = "蓝牙模式未向系统上报电量，建议改用 2.4G 接收器或 USB 线",
+                    Driver = "XInput",
+                    Vid = cx.vid,
+                });
+                continue;
+            }
 
             foreach (byte type in new[] { BATTERY_DEVTYPE_GAMEPAD, BATTERY_DEVTYPE_HEADSET })
             {

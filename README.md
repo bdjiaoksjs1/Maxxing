@@ -17,7 +17,7 @@ Windows 上的软件更新核验、外设电量、解除占用与 AI 额度工�
 - **绿色版识别**：程序在独立目录、卸载注册表没有指向它（比较前先把目录链接展开成真实路径），MSI 安装记录里同名同版本的也算已安装，目录内没有卸载程序、不是更新暂存目录（App.new-{GUID} 等），才收进「绿色版」并在更新时跳过；同名的安装版本还在时，只有一个孤立 exe 的目录按安装包处理；顶层只有便携启动器时，会在子目录里找真正的主程序。
 - **解除占用**：更新或卸载卡在“程序正在运行”时，先查清是哪个进程或服务占着目标，再由你勾选处理。流程是温和关闭 → 停止服务 → 强制结束，处理完自动复查文件锁。
 - **占用哨兵**：把常被占用的安装目录加进守护清单，Maxxing 在后台盯着。发现有程序占住，右下角弹一张卡片，点一下就结束，不用记进程名。
-- **外设电量**：Maxxing 通过 Windows HID 接口直接向设备查询，内置 56 个厂商协议驱动以及 Windows 标准电池页、蓝牙电量、通用 HID 回退；支持电量时间线、充电记录、掉电估算、电池健康、低电分层提醒和任务栏电量胶囊。
+- **外设电量**：Maxxing 通过 Windows HID 接口直接向设备查询，内置 56 个厂商协议驱动以及 Windows 标准电池页、蓝牙电量、Windows.Gaming.Input 电池报告与通用 HID 回退；支持电量时间线、充电记录、掉电估算、电池健康、低电分层提醒和任务栏电量胶囊。迈从设备按固件原始 1% 读数显示（不套用官方驱动的 10% 档位取整）；以 045E:02FD 蓝牙连接但不向系统上报电量的手柄（如部分飞智型号的蓝牙模式）会在页面列出并提示改用 2.4G 接收器或 USB 线。
 - **使用时长**：按前台窗口计时，键鼠空闲超过两分钟自动暂停。看今天、本周、全部的排行，24 小时分布和分类占比，可导出 CSV。
 - **桌面布局**：读取每个桌面图标的真实坐标，换分辨率后按名称写回并重新读取验证；可开启分辨率变化后自动还原。
 - **AI 额度**：覆盖 20 个常见 AI Agent 平台。额度总览只展示已读取到实时数据或已配置的平台，未配置的平台收进「配置更多平台」入口，点开后在弹窗里集中选择并配置（API Key / 登录令牌、数据目录或手动标记已配置）。
@@ -30,7 +30,7 @@ Windows 上的软件更新核验、外设电量、解除占用与 AI 额度工�
 
 ## 怎么用
 
-1. 从 Releases 下载 `Maxxing-Dev.exe`（v3.1.1），双击运行。单文件、自包含，不需要装 .NET。开发版启动时不会自动检测软件更新，请手动点击左侧「重新扫描」。
+1. 从 Releases 下载 `Maxxing.exe`（v3.1.3 稳定版），双击运行。单文件、自包含，不需要装 .NET。Releases 只发布稳定版；开发版仅本地自测使用，不再上传到 GitHub。
 2. 首次打开会自动扫描本机软件，通常 10–30 秒。
 3. 打开「AI 额度」，点击「配置更多平台」，在弹窗里选择想用的平台（例如 Kimi、OpenRouter、Codex 或 WorkBuddy），按提示登录或粘贴凭据，点「保存并刷新」即可点亮；未配置的平台不会出现在额度总览里。
 4. 结束受保护以外的进程、写桌面图标坐标这类动作，都需要管理员权限才生效。
@@ -69,19 +69,19 @@ src/ClearLens/            # WPF 项目，目标 net10.0-windows
 ```
 
 ```powershell
-# 开发版（公开 Release 用）
-dotnet publish src/ClearLens/ClearLens.csproj -c Release -r win-x64 --self-contained true `
-  -p:PublishSingleFile=true -p:Edition=Dev -o dist-dev
-
-# 正常版（自用）
+# 稳定版（公开 Release 用，蓝色图标）
 dotnet publish src/ClearLens/ClearLens.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -o dist
+
+# 开发版（仅本地自测，红色图标）
+dotnet publish src/ClearLens/ClearLens.csproj -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true -p:Edition=Dev -o dist-dev
 ```
 
 自测命令（结果写到 `%TEMP%\ClearLens_unittest.json`）：
 
 ```powershell
-Maxxing-Dev.exe --unittest        # 165 条规则单测
+Maxxing-Dev.exe --unittest        # 167 条规则单测
 Maxxing-Dev.exe --quota-test      # 探测 20 个平台额度并输出 JSON
 Maxxing-Dev.exe --battery-test    # 实测本机 HID 电量并输出 JSON
 Maxxing-Dev.exe --usage-test      # 只读额度汇总
@@ -90,6 +90,18 @@ Maxxing-Dev.exe --occupancy-test  # 只读占用诊断
 ```
 
 ## 更新日志
+
+**v3.1.3**
+- 迈从设备恢复固件原生 1% 电量显示（例如 A7 V2 Pro 显示 74%、V9 Pro 2 显示 61%），不再套用官方驱动的 10% 档位取整。
+- 开发版图标背景改为红色：可执行文件图标、窗口/任务栏图标、托盘图标与页面内 Logo 统一使用红色版本；正常版保持原蓝色图标。
+- GitHub Releases 只发布稳定版 `Maxxing.exe`，不再上传开发版。
+- 单测 167 条。
+
+**v3.1.2**
+- 外设电量：迈从 A7 V2 Pro（3837:100A）与 V9 Pro 2（3837:6011）改为和官方驱动一致的 10% 电量档位（实测 74%→70%、61%→60%）。
+- 手柄：接入 Windows.Gaming.Input（WinRT）的电池报告，读取 Xbox 蓝牙 / Xbox 无线手柄的精确电量；对于飞智等通过蓝牙伪装成 Xbox 手柄（045E:02FD）但不向系统上报电量的型号，外设电量页会列出设备并提示“蓝牙模式未向系统上报电量，建议改用 2.4G 接收器或 USB 线”。
+- 正常版与开发版同步更新到 v3.1.2；开发版仍保留首页「一键恢复到原貌」与手动「重新扫描」。
+- 单测扩到 168 条。
 
 **v3.1.1（开发版调整）**
 - 开发版首页新增醒目的「一键恢复到原貌」卡片：确认后清空开发版在本机的全部数据（设置、AI 凭据、额度缓存、历史、桌面布局、使用时长、电量记录、日志与备份），自动重启回到首次安装状态；不影响正常版数据。
