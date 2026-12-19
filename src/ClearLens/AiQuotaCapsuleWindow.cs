@@ -7,6 +7,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using ClearLens.Models;
+using ClearLens.Services;
 
 namespace ClearLens;
 
@@ -177,9 +178,10 @@ public sealed class AiQuotaCapsuleWindow : Window
         var sp = new StackPanel();
         var head = new StackPanel { Orientation = Orientation.Horizontal };
         head.Children.Add(new TextBlock { Text = "AI 额度", FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(0x17, 0x21, 0x3A)) });
-        if (_quotas.Any(q => q.UpdatedAt.HasValue))
+        var shown = AiQuotaService.VisibleInTooltip(_quotas);
+        if (shown.Any(q => q.UpdatedAt.HasValue))
         {
-            var latest = _quotas.Where(q => q.UpdatedAt.HasValue).Max(q => q.UpdatedAt!.Value);
+            var latest = shown.Where(q => q.UpdatedAt.HasValue).Max(q => q.UpdatedAt!.Value);
             head.Children.Add(new TextBlock
             {
                 Text = $"  {latest:HH:mm} 更新", FontSize = 11.5,
@@ -187,7 +189,7 @@ public sealed class AiQuotaCapsuleWindow : Window
             });
         }
         sp.Children.Add(head);
-        foreach (var q in _quotas)
+        foreach (var q in shown)
         {
             var row = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
             var line = new StackPanel { Orientation = Orientation.Horizontal };

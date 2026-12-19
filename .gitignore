@@ -3,6 +3,7 @@
 **/obj/
 *_wpftmp.csproj
 dist/
+backups/
 TestResults/
 *.user
 *.suo

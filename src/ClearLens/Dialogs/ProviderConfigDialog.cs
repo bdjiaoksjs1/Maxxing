@@ -23,6 +23,9 @@ public sealed class ProviderConfigDialog : Window
 
     private readonly ProviderConfigGuide _guide;
     private TextBox? _txtKey;
+    private TextBox? _txtKeyPlain;
+    private PasswordBox? _pwdKey;
+    private bool _keyVisible;
     private TextBox? _txtExtra;
     private TextBlock? _txtError;
 
@@ -137,7 +140,10 @@ public sealed class ProviderConfigDialog : Window
         var fields = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
         if (guide.ShowKey)
         {
-            _txtKey = AddField(fields, guide.KeyLabel, guide.KeyPlaceholder, existing?.ApiKey ?? "", passwordLike: guide.Kind is "token" or "apikey" or "ark");
+            if (guide.Kind is "token" or "apikey" or "ark")
+                AddSecretField(fields, guide.KeyLabel, guide.KeyPlaceholder, existing?.ApiKey ?? "");
+            else
+                _txtKey = AddField(fields, guide.KeyLabel, guide.KeyPlaceholder, existing?.ApiKey ?? "", passwordLike: false);
         }
         if (guide.ShowExtra)
         {
@@ -205,9 +211,85 @@ public sealed class ProviderConfigDialog : Window
         {
             BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
             slide.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(180)));
-            if (_txtKey != null) Keyboard.Focus(_txtKey);
+            if (_pwdKey != null) Keyboard.Focus(_pwdKey);
+            else if (_txtKeyPlain != null) Keyboard.Focus(_txtKeyPlain);
+            else if (_txtKey != null) Keyboard.Focus(_txtKey);
             else if (_txtExtra != null) Keyboard.Focus(_txtExtra);
         };
+    }
+
+    private bool KeyVisible => _pwdKey != null && _keyVisible;
+
+    private string CurrentKeyValue()
+    {
+        if (_pwdKey == null) return (_txtKey?.Text ?? "").Trim();
+        return (_keyVisible ? (_txtKeyPlain?.Text ?? "") : _pwdKey.Password).Trim();
+    }
+
+    private void AddSecretField(StackPanel parent, string label, string placeholder, string value)
+    {
+        parent.Children.Add(new TextBlock
+        {
+            Text = label, FontSize = 12.5, FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x3F, 0x4E, 0x6B)), Margin = new Thickness(2, 0, 0, 6),
+        });
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var mono = new FontFamily("Consolas, Cascadia Mono, Microsoft YaHei UI");
+        _pwdKey = new PasswordBox
+        {
+            Password = value, FontSize = 14, Padding = new Thickness(11, 9, 11, 9), Height = 40, MaxLength = 2048,
+            FontFamily = mono,
+            Background = Brushes.White, Foreground = new SolidColorBrush(Color.FromRgb(0x17, 0x21, 0x3A)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0xC9, 0xD5, 0xEA)), BorderThickness = new Thickness(1),
+            VerticalContentAlignment = VerticalAlignment.Center, ToolTip = placeholder,
+        };
+        _txtKeyPlain = new TextBox
+        {
+            Text = value, FontSize = 14, Padding = new Thickness(11, 9, 11, 9), Height = 40, MaxLength = 2048,
+            FontFamily = mono,
+            Background = Brushes.White, Foreground = new SolidColorBrush(Color.FromRgb(0x17, 0x21, 0x3A)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0xC9, 0xD5, 0xEA)), BorderThickness = new Thickness(1),
+            VerticalContentAlignment = VerticalAlignment.Center, ToolTip = placeholder,
+            Visibility = Visibility.Collapsed,
+        };
+        var toggle = new Button
+        {
+            Content = "显示", MinWidth = 54, Height = 40, Margin = new Thickness(8, 0, 0, 0),
+            FontSize = 12.5, Cursor = Cursors.Hand, ToolTip = "显示或隐藏输入内容",
+        };
+        if (Application.Current?.TryFindResource("SmallGhostButton") is Style ghost) toggle.Style = ghost;
+        toggle.Click += (_, _) =>
+        {
+            if (!_keyVisible)
+            {
+                _txtKeyPlain.Text = _pwdKey.Password;
+                _pwdKey.Visibility = Visibility.Collapsed;
+                _txtKeyPlain.Visibility = Visibility.Visible;
+                _keyVisible = true;
+                toggle.Content = "隐藏";
+                Keyboard.Focus(_txtKeyPlain);
+                _txtKeyPlain.CaretIndex = _txtKeyPlain.Text.Length;
+            }
+            else
+            {
+                _pwdKey.Password = _txtKeyPlain.Text;
+                _txtKeyPlain.Visibility = Visibility.Collapsed;
+                _pwdKey.Visibility = Visibility.Visible;
+                _keyVisible = false;
+                toggle.Content = "显示";
+                Keyboard.Focus(_pwdKey);
+            }
+        };
+        Grid.SetColumn(_pwdKey, 0);
+        Grid.SetColumn(_txtKeyPlain, 0);
+        Grid.SetColumn(toggle, 1);
+        grid.Children.Add(_pwdKey);
+        grid.Children.Add(_txtKeyPlain);
+        grid.Children.Add(toggle);
+        parent.Children.Add(grid);
     }
 
     private static TextBox AddField(StackPanel parent, string label, string placeholder, string value, bool passwordLike)
@@ -248,7 +330,7 @@ public sealed class ProviderConfigDialog : Window
 
     private void Save()
     {
-        string key = (_txtKey?.Text ?? "").Trim();
+        string key = CurrentKeyValue();
         string extra = (_txtExtra?.Text ?? "").Trim();
         bool empty = key.Length == 0 && extra.Length == 0;
         if (empty && _guide.Kind is not ("presence" or "local_data"))

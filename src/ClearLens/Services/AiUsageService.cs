@@ -431,7 +431,7 @@ public static class AiUsageService
     public static void SaveManualEntries(List<ManualUsageEntry> entries)
     {
         Directory.CreateDirectory(Storage.DataDir);
-        File.WriteAllText(ManualLedgerPath, JsonSerializer.Serialize(entries, JsonOpt));
+        AtomicFile.WriteAllText(ManualLedgerPath, JsonSerializer.Serialize(entries, JsonOpt));
     }
 
     public static ManualUsageEntry AddManualEntry(List<ManualUsageEntry> entries, string taskName, decimal amount, DateTime date, string note = "")

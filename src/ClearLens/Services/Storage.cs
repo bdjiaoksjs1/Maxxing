@@ -24,6 +24,12 @@ public sealed class AppSettings
     public bool OccupancyGuardEnabled { get; set; }
     /// <summary>守护的文件或文件夹路径。</summary>
     public List<string> OccupancyGuardPaths { get; set; } = new();
+    /// <summary>上次关闭/隐藏时的窗口位置与大小（多屏变化时会自动校正回可见区域）。</summary>
+    public double? WindowLeft { get; set; }
+    public double? WindowTop { get; set; }
+    public double? WindowWidth { get; set; }
+    public double? WindowHeight { get; set; }
+    public bool WindowMaximized { get; set; }
 }
 
 public sealed class HistoryEntry
@@ -104,7 +110,7 @@ public static class Storage
 
     public static void SaveSettings(AppSettings s)
     {
-        try { Directory.CreateDirectory(DataDir); File.WriteAllText(SettingsPath, JsonSerializer.Serialize(s, Opt)); } catch { }
+        try { AtomicFile.WriteAllText(SettingsPath, JsonSerializer.Serialize(s, Opt)); } catch { }
     }
 
     public static List<HistoryEntry> LoadHistory()
@@ -119,7 +125,7 @@ public static class Storage
 
     public static void SaveHistory(List<HistoryEntry> list)
     {
-        try { Directory.CreateDirectory(DataDir); File.WriteAllText(HistoryPath, JsonSerializer.Serialize(list, Opt)); } catch { }
+        try { AtomicFile.WriteAllText(HistoryPath, JsonSerializer.Serialize(list, Opt)); } catch { }
     }
 
     public static void AppendHistory(HistoryEntry e)
@@ -142,6 +148,6 @@ public static class Storage
 
     public static void SaveManifestCache(Dictionary<string, ManifestInfo> cache)
     {
-        try { Directory.CreateDirectory(DataDir); File.WriteAllText(CachePath, JsonSerializer.Serialize(cache, Opt)); } catch { }
+        try { AtomicFile.WriteAllText(CachePath, JsonSerializer.Serialize(cache, Opt)); } catch { }
     }
 }

@@ -1,5 +1,7 @@
 using System.IO;
+using System.IO.Compression;
 using System.Text.Json;
+using System.Threading;
 using System.Windows;
 using ClearLens.Models;
 using ClearLens.Services;
@@ -8,6 +10,9 @@ namespace ClearLens;
 
 public partial class App : Application
 {
+    private Mutex? _instanceMutex;
+    private EventWaitHandle? _showEvent;
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -65,10 +70,103 @@ public partial class App : Application
             Shutdown(0);
             return;
         }
+        if (!e.Args.Any(a => a == "--restarted") && !TryAcquireSingleInstance())
+            return;
+        AttachCrashHandlers();
+        if (Storage.IsDevEdition) DevResetService.CompletePendingReset();
         var win = new MainWindow();
         MainWindow = win;
         win.Closed += (_, _) => Shutdown(0);
         win.Show();
+    }
+
+    /// <summary>未处理异常只写本机日志，方便用户导出诊断包；界面线程的普通异常不让整个应用直接消失。</summary>
+    private void AttachCrashHandlers()
+    {
+        try
+        {
+            DispatcherUnhandledException += (_, args) =>
+            {
+                AppLog.Error("界面线程未处理异常", args.Exception);
+                if (args.Exception is not (OutOfMemoryException or StackOverflowException))
+                    args.Handled = true;
+            };
+            AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            {
+                AppLog.Error("应用域未处理异常", args.ExceptionObject as Exception);
+            };
+            TaskScheduler.UnobservedTaskException += (_, args) =>
+            {
+                AppLog.Warn("后台任务未观察异常", args.Exception);
+                args.SetObserved();
+            };
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// 单实例：主窗口点 X 后缩进托盘，再次双击桌面快捷方式应唤出已有窗口，而不是再开一份。
+    /// 开发版与正常版使用不同的互斥量，互不干扰。
+    /// </summary>
+    private bool TryAcquireSingleInstance()
+    {
+        string suffix = Storage.IsDevEdition ? ".Dev" : "";
+        try
+        {
+            _instanceMutex = new Mutex(true, "Local\\Maxxing.SingleInstance" + suffix, out bool createdNew);
+            if (!createdNew)
+            {
+                _instanceMutex.Dispose();
+                _instanceMutex = null;
+                try
+                {
+                    using var ev = EventWaitHandle.OpenExisting("Local\\Maxxing.ShowMain" + suffix);
+                    ev.Set();
+                }
+                catch { }
+                Shutdown(0);
+                return false;
+            }
+            _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\Maxxing.ShowMain" + suffix);
+            var listener = new Thread(() =>
+            {
+                try
+                {
+                    while (true)
+                    {
+                        if (!_showEvent.WaitOne()) continue;
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            if (MainWindow is MainWindow mw) mw.ShowMainWindow();
+                        }));
+                    }
+                }
+                catch { }
+            })
+            { IsBackground = true, Name = "Maxxing.ShowMainListener" };
+            listener.Start();
+            return true;
+        }
+        catch
+        {
+            // 互斥量创建失败不阻塞正常启动
+            return true;
+        }
+    }
+
+    public void ReleaseSingleInstance()
+    {
+        try { _instanceMutex?.ReleaseMutex(); } catch { }
+        try { _instanceMutex?.Dispose(); } catch { }
+        _instanceMutex = null;
+        try { _showEvent?.Dispose(); } catch { }
+        _showEvent = null;
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        ReleaseSingleInstance();
+        base.OnExit(e);
     }
 
     private static void RunUnitTests(string[] args)
@@ -395,6 +493,156 @@ public partial class App : Application
         Check("额度：20 个平台都有可打开的配置说明", snap.Quotas.All(q => AiQuotaConfig.Guide(q.Id) is { Guide.Length: > 0 } g && (g.Id == q.Id) && g.Name.Length > 0) && AiQuotaConfig.Guides.Count == 20);
         Check("额度：20 个平台都提供输入项（Key / 目录 / 备注）", AiQuotaConfig.Guides.All(g => g.ShowKey || g.ShowExtra) && AiQuotaConfig.Guides.Any(g => g.ShowExtra && g.IsLocalData) && AiQuotaConfig.Guides.Any(g => g.Kind == "presence"));
         Check("版本：构建版本标识与目录隔离一致", (Storage.IsDevEdition && Storage.EditionName == "开发版" && Storage.DataDir.EndsWith("MaxxingDev", StringComparison.OrdinalIgnoreCase)) || (!Storage.IsDevEdition && Storage.EditionName == "正常版" && Storage.DataDir.EndsWith("Maxxing", StringComparison.OrdinalIgnoreCase)));
+        var filterSample = new List<ProviderQuota>
+        {
+            new() { Id = "test-live-xyz", Name = "Live", State = QuotaState.Ok, StatusText = "实时" },
+            new() { Id = "test-error-xyz", Name = "Error", State = QuotaState.Error, StatusText = "接口错误" },
+            new() { Id = "test-unconfigured-xyz", Name = "None", State = QuotaState.NotConfigured, StatusText = "未配置" },
+        };
+        var tipList = AiQuotaService.VisibleInTooltip(filterSample);
+        Check("额度：任务栏悬停不显示未配置平台", tipList.Count == 2 && tipList.All(q => q.Id != "test-unconfigured-xyz"));
+        var restList = AiQuotaService.ConfiguredWithoutLive(filterSample);
+        Check("额度：总览不直接铺开未配置平台", restList.Count == 1 && restList[0].Id == "test-error-xyz");
+        var atomicPath = Path.Combine(Path.GetTempPath(), "maxxing-atomic-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            AtomicFile.WriteAllText(atomicPath, "{\"v\":1}");
+            AtomicFile.WriteAllText(atomicPath, "{\"v\":2}");
+            var tmpLeft = Directory.GetFiles(Path.GetTempPath(), Path.GetFileName(atomicPath) + "*.tmp").Length;
+            Check("数据写入：原子替换且不残留临时文件", File.ReadAllText(atomicPath) == "{\"v\":2}" && tmpLeft == 0);
+        }
+        finally { try { File.Delete(atomicPath); } catch { } }
+
+        // --- 备份 / 恢复 / 日志 / 诊断包 / 窗口边界 ---
+        var tempRoot = Path.Combine(Path.GetTempPath(), "maxxing-backup-test-" + Guid.NewGuid().ToString("N"));
+        var dataA = Path.Combine(tempRoot, "dataA");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dataA, "battery"));
+            File.WriteAllText(Path.Combine(dataA, "settings.json"), "{\"GlassLevel\":77}");
+            File.WriteAllText(Path.Combine(dataA, "battery", "charges.tsv"), "a\tb\n");
+            File.WriteAllText(Path.Combine(dataA, "ai-provider-config.json"), "{\"secret\":\"top\"}");
+            var zipNoCred = Path.Combine(tempRoot, "backup-no-cred.zip");
+            var exp = BackupService.Export(zipNoCred, false, dataA);
+            using (var z = ZipFile.OpenRead(zipNoCred))
+            {
+                var names = z.Entries.Select(e => e.FullName).ToList();
+                Check("备份：默认导出不含 AI 凭据且包含设置与电量历史",
+                    exp.Ok && !names.Contains("ai-provider-config.json") && names.Contains("settings.json") &&
+                    names.Contains("battery/charges.tsv") && names.Contains("maxxing-backup.json"));
+            }
+            var check = BackupService.Inspect(zipNoCred);
+            Check("备份：可读取清单并识别不含凭据",
+                check.Ok && check.Manifest != null && !check.Manifest.IncludesCredentials && check.Manifest.Format == 1 && check.Manifest.Files.Count == 2);
+
+            var zipCred = Path.Combine(tempRoot, "backup-cred.zip");
+            var expCred = BackupService.Export(zipCred, true, dataA);
+            bool hasCredEntry;
+            using (var z = ZipFile.OpenRead(zipCred)) hasCredEntry = z.Entries.Any(e => e.FullName == "ai-provider-config.json");
+            var checkCred = BackupService.Inspect(zipCred);
+            Check("备份：勾选包含凭据时才导出 AI 配置",
+                expCred.Ok && hasCredEntry && checkCred.Ok && checkCred.Manifest?.IncludesCredentials == true);
+
+            File.WriteAllText(Path.Combine(dataA, "settings.json"), "{\"GlassLevel\":1}");
+            File.WriteAllText(Path.Combine(dataA, "battery", "charges.tsv"), "changed");
+            var rest = BackupService.Restore(zipNoCred, dataA);
+            var preBackups = Directory.Exists(Path.Combine(dataA, "backups"))
+                ? Directory.GetFiles(Path.Combine(dataA, "backups"), "pre-restore-*.zip")
+                : Array.Empty<string>();
+            Check("备份：恢复重置设置与电量历史且保留现有凭据",
+                rest.Ok && File.ReadAllText(Path.Combine(dataA, "settings.json")).Contains("77") &&
+                File.ReadAllText(Path.Combine(dataA, "battery", "charges.tsv")) == "a\tb\n" &&
+                File.Exists(Path.Combine(dataA, "ai-provider-config.json")));
+            Check("备份：恢复前自动备份当前数据", preBackups.Length == 1 && BackupService.Inspect(preBackups[0]).Ok);
+
+            void AddZipText(ZipArchive z, string name, string text)
+            {
+                var entry = z.CreateEntry(name);
+                using var s = entry.Open();
+                using var w = new StreamWriter(s);
+                w.Write(text);
+            }
+            var badZip = Path.Combine(tempRoot, "bad-json.zip");
+            using (var z = ZipFile.Open(badZip, ZipArchiveMode.Create))
+            {
+                AddZipText(z, "maxxing-backup.json", "{\"Format\":1,\"App\":\"Maxxing\",\"Files\":[\"settings.json\"]}");
+                AddZipText(z, "settings.json", "{bad json");
+            }
+            var badRes = BackupService.Restore(badZip, dataA);
+            Check("备份：损坏 JSON 拒绝恢复且不覆盖当前数据",
+                !badRes.Ok && File.ReadAllText(Path.Combine(dataA, "settings.json")).Contains("77"));
+
+            var slipZip = Path.Combine(tempRoot, "slip.zip");
+            using (var z = ZipFile.Open(slipZip, ZipArchiveMode.Create))
+            {
+                AddZipText(z, "maxxing-backup.json", "{\"Format\":1,\"App\":\"Maxxing\",\"Files\":[\"../evil.json\"]}");
+                AddZipText(z, "../evil.json", "x");
+            }
+            Check("备份：拒绝路径穿越的恶意清单", !BackupService.Inspect(slipZip).Ok && !File.Exists(Path.Combine(tempRoot, "evil.json")));
+
+            var garbage = Path.Combine(tempRoot, "garbage.zip");
+            File.WriteAllText(garbage, "not a zip");
+            Check("备份：非 zip 文件被拒绝", !BackupService.Inspect(garbage).Ok);
+
+            var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var sText = AppLog.SanitizeText($"路径 {profile}\\private sk-1234567890abcdef token=abcdef123456 Bearer abc.def");
+            Check("日志：脱敏用户目录与密钥",
+                !sText.Contains(profile) && !sText.Contains("sk-1234567890abcdef") && !sText.Contains("abcdef123456") && sText.Contains("sk-***"));
+
+            var diagData = Path.Combine(tempRoot, "diag");
+            Directory.CreateDirectory(Path.Combine(diagData, "logs"));
+            File.WriteAllText(Path.Combine(diagData, "settings.json"), "{\"GlassLevel\":99}");
+            File.WriteAllText(Path.Combine(diagData, "logs", "maxxing.log"), "hello log");
+            var diagZip = Path.Combine(tempRoot, "diag.zip");
+            DiagnosticsService.CreatePackage(diagZip, diagData);
+            using (var z = ZipFile.OpenRead(diagZip))
+            {
+                var names = z.Entries.Select(e => e.FullName).ToList();
+                Check("诊断包：包含版本信息与日志且不含设置数据",
+                    names.Contains("info.txt") && names.Contains("logs/maxxing.log") && !names.Contains("settings.json"));
+            }
+
+            var okSaved = WindowBounds.TryResolve(200, 100, 1360, 890, 1140, 740, 0, 0, 1920, 1040, out var rect1);
+            Check("窗口：正常保存的位置尺寸可恢复", okSaved && Math.Abs(rect1.Left - 200) < 0.1 && Math.Abs(rect1.Top - 100) < 0.1 && Math.Abs(rect1.Width - 1360) < 0.1);
+            var okOff = WindowBounds.TryResolve(5000, -500, 1360, 890, 1140, 740, 0, 0, 1920, 1040, out var rect2);
+            Check("窗口：副屏拔掉后超界位置夹回可见区域", okOff && Math.Abs(rect2.Left - 560) < 0.1 && Math.Abs(rect2.Top) < 0.1);
+            var okSmall = WindowBounds.TryResolve(100, 100, 2000, 1200, 1140, 740, 0, 0, 1920, 1040, out var rect3);
+            Check("窗口：过大的保存尺寸不超过当前虚拟屏幕", okSmall && Math.Abs(rect3.Width - 1920) < 0.1 && Math.Abs(rect3.Height - 1040) < 0.1 && Math.Abs(rect3.Left) < 0.1);
+            Check("窗口：没有保存记录时不强行定位", !WindowBounds.TryResolve(null, null, null, null, 1140, 740, 0, 0, 1920, 1040, out _));
+
+            var resetRoot = Path.Combine(Path.GetTempPath(), "maxxing-reset-test-" + Guid.NewGuid().ToString("N"));
+            var resetDev = Path.Combine(resetRoot, "MaxxingDev");
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(resetDev, "battery"));
+                File.WriteAllText(Path.Combine(resetDev, "settings.json"), "{\"GlassLevel\":42}");
+                File.WriteAllText(Path.Combine(resetDev, "battery", "charges.tsv"), "x");
+                Check("开发版重置：只允许操作 MaxxingDev 目录",
+                    DevResetService.IsSafeDevDir(resetDev) && !DevResetService.IsSafeDevDir(Path.Combine(resetRoot, "Maxxing")));
+                var rr = DevResetService.ResetDirectory(resetDev);
+                Check("开发版重置：清空设置与子目录", rr.Ok && !Directory.Exists(resetDev));
+
+                Directory.CreateDirectory(resetDev);
+                var lockPath = Path.Combine(resetDev, "settings.json");
+                File.WriteAllText(lockPath, "{\"GlassLevel\":1}");
+                string? movedDir = null;
+                DevResetResult rr2;
+                using (var fs = new FileStream(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
+                {
+                    rr2 = DevResetService.ResetDirectory(resetDev);
+                    movedDir = rr2.MovedTo;
+                }
+                Check("开发版重置：文件被占用时记录立即重置或待清理标记",
+                    rr2.Ok && (movedDir != null || File.Exists(DevResetService.PendingMarkerPath(resetDev))),
+                    $"ok={rr2.Ok} moved={movedDir} marker={File.Exists(DevResetService.PendingMarkerPath(resetDev))} msg={rr2.Message}");
+                if (movedDir != null) { try { Directory.Delete(movedDir, true); } catch { } }
+                DevResetService.CompletePendingReset(resetDev);
+                Check("开发版重置：重启时完成挂起的清理并删除标记",
+                    !Directory.Exists(resetDev) && !File.Exists(DevResetService.PendingMarkerPath(resetDev)));
+            }
+            finally { try { Directory.Delete(resetRoot, true); } catch { } }
+        }
+        finally { try { Directory.Delete(tempRoot, true); } catch { } }
 
         // --- 桌面布局 ---
         var p1 = new List<DesktopIcon> { new() { Name = "A", X = 10, Y = 20 }, new() { Name = "B", X = 30, Y = 40 } };

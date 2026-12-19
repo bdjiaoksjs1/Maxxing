@@ -43,6 +43,10 @@ public partial class MainWindow : Window
     private bool _syncingCheckAll;
     private bool _syncingGlass;
     private bool _loaded;
+    private TrayIconService? _tray;
+    private bool _allowExit;
+    private bool _skipBoundsSave;
+    private bool _trayTipShown;
     private readonly DispatcherTimer _batteryTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private PeripheralCapsuleWindow? _capsule;
     private AiQuotaCapsuleWindow? _quotaCapsule;
@@ -121,10 +125,50 @@ public partial class MainWindow : Window
         _timeRefresh.Start();
         Closed += (_, _) => UsageTimeService.SaveIfDue(force: true);
         Closed += MainWindow_Closed;
+        if (System.Windows.Application.Current != null)
+            System.Windows.Application.Current.SessionEnding += (_, _) => _allowExit = true;
+        InitTray();
         // 屏幕较小时自动收缩到工作区内，避免窗口超出屏幕
         var wa = SystemParameters.WorkArea;
         if (Width > wa.Width - 16) Width = Math.Max(MinWidth, wa.Width - 16);
         if (Height > wa.Height - 16) Height = Math.Max(MinHeight, wa.Height - 16);
+        // 恢复上次窗口位置；若副屏已拔掉或分辨率变了则校正回可见区域
+        try
+        {
+            var boot = Storage.LoadSettings();
+            if (Services.WindowBounds.TryResolve(boot.WindowLeft, boot.WindowTop, boot.WindowWidth, boot.WindowHeight,
+                    MinWidth, MinHeight, SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+                    SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight, out var saved))
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = saved.Left;
+                Top = saved.Top;
+                Width = saved.Width;
+                Height = saved.Height;
+                if (boot.WindowMaximized) WindowState = WindowState.Maximized;
+            }
+        }
+        catch { }
+    }
+
+    private void SaveWindowBounds()
+    {
+        try
+        {
+            // 从备份恢复后旧的内存设置不能覆盖刚恢复的 settings.json
+            if (_skipBoundsSave || _settings == null || WindowState == WindowState.Minimized) return;
+            var b = WindowState == WindowState.Maximized
+                ? RestoreBounds
+                : new Rect(Left, Top, Width, Height);
+            if (double.IsNaN(b.Width) || double.IsNaN(b.Height) || b.Width < MinWidth - 1 || b.Height < MinHeight - 1) return;
+            _settings.WindowLeft = b.Left;
+            _settings.WindowTop = b.Top;
+            _settings.WindowWidth = b.Width;
+            _settings.WindowHeight = b.Height;
+            _settings.WindowMaximized = WindowState == WindowState.Maximized;
+            Storage.SaveSettings(_settings);
+        }
+        catch { }
     }
 
     // ==================== 窗口外观 ====================
@@ -217,7 +261,58 @@ public partial class MainWindow : Window
     private void ToggleMaximize() => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
     private void Min_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     private void Max_Click(object sender, RoutedEventArgs e) => ToggleMaximize();
-    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+    private void Close_Click(object sender, RoutedEventArgs e) => HideToTray();
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_allowExit)
+        {
+            e.Cancel = true;
+            HideToTray();
+            return;
+        }
+        base.OnClosing(e);
+        if (_allowExit) SaveWindowBounds();
+    }
+
+    private void InitTray()
+    {
+        if (_tray != null) return;
+        _tray = new TrayIconService(Storage.IsDevEdition ? "Maxxing 开发版" : "Maxxing");
+        _tray.OpenRequested += () => Dispatcher.BeginInvoke(new Action(ShowMainWindow));
+        _tray.ExitRequested += () => Dispatcher.BeginInvoke(new Action(ExitApplication));
+    }
+
+    private void HideToTray()
+    {
+        InitTray();
+        SaveWindowBounds();
+        Hide();
+        if (!_trayTipShown)
+        {
+            _trayTipShown = true;
+            _tray?.ShowBalloon("Maxxing", "已最小化到系统托盘，点击托盘图标可重新打开；右键可退出。");
+        }
+    }
+
+    public void ShowMainWindow()
+    {
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        ShowInTaskbar = true;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        Focus();
+    }
+
+    private void ExitApplication()
+    {
+        _allowExit = true;
+        try { _tray?.Dispose(); } catch { }
+        _tray = null;
+        System.Windows.Application.Current.Shutdown();
+    }
 
     private void Window_StateChanged(object? sender, EventArgs e)
     {
@@ -229,6 +324,7 @@ public partial class MainWindow : Window
     {
         _loaded = true;
         _settings = Storage.LoadSettings();
+        Services.AppLog.Info($"启动 Maxxing {CurrentVersionText} · {Storage.EditionName}");
         if (TxtAboutVersion != null) TxtAboutVersion.Text = "版本 " + CurrentVersionText + " · " + Storage.EditionName;
         Title = Storage.IsDevEdition ? "Maxxing 开发版" : "Maxxing";
         ToggleDeep.IsChecked = _settings.DeepCheck;
@@ -254,7 +350,51 @@ public partial class MainWindow : Window
         _guardTimer.Start();
         NavOverview.IsChecked = true;
         ShowPage(PageOverview);
-        await RescanAsync();
+        if (Storage.IsDevEdition)
+        {
+            // 开发版：首页展示一键重置入口；启动时不自动检测软件更新，由用户手动点「重新扫描」。
+            DevResetService.CleanupOldResets();
+            DevResetCard.Visibility = Visibility.Visible;
+            ShowDevUnscannedOverview();
+        }
+        else
+        {
+            await RescanAsync();
+        }
+    }
+
+    private void ShowDevUnscannedOverview()
+    {
+        TxtOverviewSub.Text = "点击左侧「重新扫描」手动检测本机软件更新；开发版不会在启动时自动检测。";
+        TxtLastScan.Text = "上次扫描：未扫描";
+        TxtSidebarInfo.Text = "开发版 · 手动扫描\n点击「重新扫描」开始检测";
+        TxtSidebarInfo.ToolTip = null;
+        TxtHeroTitle.Text = "等待扫描";
+        TxtHeroNumber.Text = "—";
+        TxtHeroSub.Text = "开发版不会自动检测更新。点击左侧「重新扫描」开始。";
+        TxtHeroHint.Text = "手动扫描模式";
+        BtnHeroUpdate.IsEnabled = false;
+        TxtPreviewEmpty.Text = "尚未扫描。点击左侧「重新扫描」开始检测。";
+        TxtPreviewEmpty.Visibility = Visibility.Visible;
+    }
+
+    private void DevResetAll_Click(object sender, RoutedEventArgs e)
+    {
+        if (!Storage.IsDevEdition) return;
+        if (!AppDialog.Confirm(this, "一键恢复到原貌",
+                "将清空开发版在本机的全部数据：设置、AI 平台凭据、额度缓存、历史记录、桌面布局、使用时长、电量记录、日志和备份。\n\n正常版数据不会受影响。清空后应用会自动重启，回到首次安装状态。",
+                "清空并恢复", "取消", DialogTone.Error)) return;
+        _skipBoundsSave = true;
+        UsageTimeService.SuppressSave = true;
+        var result = DevResetService.ResetAll();
+        if (!result.Ok)
+        {
+            _skipBoundsSave = false;
+            UsageTimeService.SuppressSave = false;
+            AppDialog.Error(this, "恢复失败", result.Message);
+            return;
+        }
+        RestartApplication();
     }
 
     private void MainWindow_Closed(object? sender, EventArgs e)
@@ -263,11 +403,16 @@ public partial class MainWindow : Window
         _usageTimer.Stop();
         _layoutTimer.Stop();
         _layoutRestoreDelay.Stop();
+        _timeTick.Stop();
+        _timeRefresh.Stop();
+        _guardTimer.Stop();
         try { _hwndSource?.RemoveHook(WndProc); } catch { }
         try { _capsule?.Close(); } catch { }
         _capsule = null;
         try { _quotaCapsule?.Close(); } catch { }
         _quotaCapsule = null;
+        try { _tray?.Dispose(); } catch { }
+        _tray = null;
     }
 
     private void InitAdminState()
@@ -420,6 +565,7 @@ public partial class MainWindow : Window
     {
         if (_isScanning || _isUpdating) return;
         _isScanning = true;
+        TxtHeroTitle.Text = "已核验可更新";
         BtnRescan.IsEnabled = false;
         BtnUpdateSelected.IsEnabled = false;
         ScanOverlay.Visibility = Visibility.Visible;
@@ -938,8 +1084,10 @@ public partial class MainWindow : Window
         {
             var exe = Environment.ProcessPath;
             if (string.IsNullOrEmpty(exe)) return;
-            Process.Start(new ProcessStartInfo { FileName = exe, UseShellExecute = true, Verb = "runas" });
-            Application.Current.Shutdown();
+            Process.Start(new ProcessStartInfo { FileName = exe, Arguments = "--restarted", UseShellExecute = true, Verb = "runas" });
+            _allowExit = true;
+            (System.Windows.Application.Current as App)?.ReleaseSingleInstance();
+            System.Windows.Application.Current.Shutdown();
         }
         catch (Win32Exception)
         {
@@ -959,6 +1107,81 @@ public partial class MainWindow : Window
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Storage.DataDir}\"") { UseShellExecute = true });
         }
         catch { }
+    }
+
+    private void RestartApplication()
+    {
+        var exe = Environment.ProcessPath;
+        if (string.IsNullOrEmpty(exe)) return;
+        _allowExit = true;
+        SaveWindowBounds();
+        (System.Windows.Application.Current as App)?.ReleaseSingleInstance();
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = exe, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            _allowExit = false;
+            AppDialog.Warn(this, "无法重新启动", ex.Message + "\n请手动重新打开 Maxxing。");
+            return;
+        }
+        System.Windows.Application.Current.Shutdown();
+    }
+
+    private void OpenBackup_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new BackupDialog(this) { Owner = this };
+        dlg.ShowDialog();
+        if (dlg.Action == BackupAction.Restored)
+        {
+            _skipBoundsSave = true;
+            UsageTimeService.SuppressSave = true;
+            RestartApplication();
+        }
+    }
+
+    private void OpenLogDir_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppLog.LogDir);
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppLog.LogDir}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("打开日志目录失败", ex);
+        }
+    }
+
+    private void ExportDiagnostics_Click(object sender, RoutedEventArgs e)
+    {
+        var sfd = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出诊断包",
+            Filter = "ZIP 压缩包 (*.zip)|*.zip",
+            FileName = $"Maxxing诊断-{DateTime.Now:yyyyMMdd-HHmm}.zip",
+            AddExtension = true,
+            DefaultExt = ".zip",
+        };
+        try
+        {
+            var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            if (Directory.Exists(desktop)) sfd.InitialDirectory = desktop;
+        }
+        catch { }
+        if (sfd.ShowDialog(this) != true) return;
+        try
+        {
+            var path = DiagnosticsService.CreatePackage(sfd.FileName);
+            AppLog.Info("导出诊断包");
+            AppDialog.Success(this, "诊断包已导出", $"已保存到：\n{path}\n\n诊断包只包含版本、系统信息和本地错误日志，不包含 API 密钥、设置或历史记录。");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("导出诊断包失败", ex);
+            AppDialog.Error(this, "导出失败", ex.Message);
+        }
     }
 
     // ==================== 解除占用 ====================
@@ -3224,7 +3447,10 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
     private void ApplyUsageView(AiUsageSnapshot snap)
     {
         if (TxtUsageUpdated != null)
-            TxtUsageUpdated.Text = $"最近读取 {snap.ScannedAt:HH:mm:ss} · {snap.Quotas.Count} 个平台";
+        {
+            int liveCount = snap.Quotas.Count(q => q.IsLive);
+            TxtUsageUpdated.Text = $"最近读取 {snap.ScannedAt:HH:mm:ss} · {liveCount} 个实时额度";
+        }
         if (NavUsage?.IsChecked == true && !IsDoubaoFormFocused()) RenderUsage(snap);
         UpdateQuotaCapsule(snap);
     }
@@ -3319,7 +3545,8 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         card.SetResourceReference(Border.StyleProperty, "GlassCard");
         var root = new StackPanel();
         var live = snap.Quotas.Where(q => q.IsLive).ToList();
-        var rest = snap.Quotas.Where(q => !q.IsLive).ToList();
+        var rest = AiQuotaService.ConfiguredWithoutLive(snap.Quotas);
+        int activeCount = live.Count + rest.Count;
 
         var heading = new StackPanel { Orientation = Orientation.Horizontal };
         heading.Children.Add(new TextBlock { Text = "额度总览", FontSize = 19, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
@@ -3334,12 +3561,13 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         }
         heading.Children.Add(new TextBlock
         {
-            Text = $"{live.Count} 个实时 · {snap.Quotas.Count} 个平台", FontSize = 12.5, Foreground = Brush("#8A97AD"),
+            Text = activeCount > 0 ? $"{live.Count} 个实时 · 已配置 {activeCount} 个" : "尚未配置平台",
+            FontSize = 12.5, Foreground = Brush("#8A97AD"),
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 2, 0, 0),
         });
         heading.Children.Add(new TextBlock
         {
-            Text = "点击平台可配置", FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = Brush("#3D6FE8"),
+            Text = "点击卡片可配置", FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = Brush("#3D6FE8"),
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 2, 0, 0),
         });
         root.Children.Add(heading);
@@ -3355,7 +3583,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         {
             root.Children.Add(new TextBlock
             {
-                Text = "还没有读取到实时额度，点击下面任意平台登录或填写凭据即可点亮。", FontSize = 12.5,
+                Text = "还没有读取到实时额度，点击下面「配置更多平台」登录或填写凭据即可点亮。", FontSize = 12.5,
                 Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 10, 0, 0),
             });
         }
@@ -3364,7 +3592,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         {
             root.Children.Add(new TextBlock
             {
-                Text = "更多平台", FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brush("#52627F"),
+                Text = "已配置，暂无实时额度", FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brush("#52627F"),
                 Margin = new Thickness(0, 18, 0, 0),
             });
             var wrap = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
@@ -3440,8 +3668,76 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             }
             root.Children.Add(wrap);
         }
+        root.Children.Add(BuildMoreProvidersEntry(snap, activeCount));
         card.Child = root;
         return card;
+    }
+
+    private Border BuildMoreProvidersEntry(AiUsageSnapshot snap, int activeCount)
+    {
+        var entry = new Border
+        {
+            Margin = new Thickness(0, 16, 0, 0), Padding = new Thickness(14, 11, 14, 11),
+            Background = Brush("#66FFFFFF"), CornerRadius = new CornerRadius(14),
+            BorderBrush = Brush("#99FFFFFF"), BorderThickness = new Thickness(1), Cursor = Cursors.Hand,
+        };
+        entry.MouseEnter += (_, _) => { entry.Background = Brush("#E8FFFFFF"); entry.BorderBrush = Brush("#A9C1F5"); };
+        entry.MouseLeave += (_, _) => { entry.Background = Brush("#66FFFFFF"); entry.BorderBrush = Brush("#99FFFFFF"); };
+        entry.MouseLeftButtonUp += (_, e) => { OpenMoreProvidersDialog(); e.Handled = true; };
+
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var iconBox = new Border
+        {
+            Width = 36, Height = 36, CornerRadius = new CornerRadius(11), Background = Brush("#E8F0FF"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = "\uE710", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 16,
+                Foreground = Brush("#2F6BFF"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+        Grid.SetColumn(iconBox, 0);
+        row.Children.Add(iconBox);
+
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(11, 0, 8, 0) };
+        text.Children.Add(new TextBlock
+        {
+            Text = "配置更多平台", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Brush("#22304F"),
+        });
+        text.Children.Add(new TextBlock
+        {
+            Text = $"已配置 {activeCount} 个 · 共 {snap.Quotas.Count} 个平台可选，点击选择要配置的平台",
+            FontSize = 12, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 3, 0, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        Grid.SetColumn(text, 1);
+        row.Children.Add(text);
+
+        var arrow = new TextBlock
+        {
+            Text = "\uE76C", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 12,
+            Foreground = Brush("#9AA7BC"), VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(arrow, 2);
+        row.Children.Add(arrow);
+        entry.Child = row;
+        return entry;
+    }
+
+    private void OpenMoreProvidersDialog()
+    {
+        var quotas = _usageSnap?.Quotas ?? new List<ProviderQuota>();
+        ProviderPickerDialog? picker = null;
+        picker = new ProviderPickerDialog(this, quotas, async (id, action) =>
+        {
+            await RefreshAfterProviderConfigAsync(id, action == ProviderConfigAction.Saved);
+            picker?.UpdateQuotas(_usageSnap?.Quotas ?? new List<ProviderQuota>());
+        });
+        picker.ShowDialog();
     }
 
     private Border BuildQuotaTile(ProviderQuota q)

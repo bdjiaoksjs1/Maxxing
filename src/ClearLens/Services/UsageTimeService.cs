@@ -83,10 +83,13 @@ public static class UsageTimeService
         }
     }
 
+    public static bool SuppressSave { get; set; }
+
     public static void SaveIfDue(bool force = false)
     {
         lock (Gate)
         {
+            if (SuppressSave) return;
             if (!_dirty) return;
             if (!force && (DateTime.UtcNow - _lastSave).TotalSeconds < 20) return;
             _lastSave = DateTime.UtcNow;
@@ -97,7 +100,7 @@ public static class UsageTimeService
                 // 只留最近 180 天，避免文件无限增长。
                 var cutoff = DateTime.Today.AddDays(-180).ToString("yyyy-MM-dd");
                 foreach (var key in _days.Keys.Where(k => string.CompareOrdinal(k, cutoff) < 0).ToList()) _days.Remove(key);
-                File.WriteAllText(FilePath, JsonSerializer.Serialize(_days, JsonOpt), Encoding.UTF8);
+                AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(_days, JsonOpt), Encoding.UTF8);
             }
             catch { }
         }

@@ -4,6 +4,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
@@ -11,8 +12,8 @@
     <AssemblyName>Maxxing</AssemblyName>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>3.0.0</Version>
-    <FileVersion>3.0.0.0</FileVersion>
+    <Version>3.1.1</Version>
+    <FileVersion>3.1.1.0</FileVersion>
     <Product>Maxxing</Product>
     <AssemblyTitle>Maxxing</AssemblyTitle>
     <Description>Windows 软件更新核验、绿色版识别与桌面工具</Description>
@@ -23,6 +24,12 @@
     <Edition Condition="'$(Edition)' == ''">Normal</Edition>
     <DefineConstants Condition="'$(Edition)' == 'Dev'">$(DefineConstants);DEV_EDITION</DefineConstants>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 只使用 WinForms 的托盘图标；避免它和 WPF 的同名类型（Application / Color / Point 等）冲突 -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Assets\app.ico" />

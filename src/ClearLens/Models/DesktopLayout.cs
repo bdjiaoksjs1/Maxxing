@@ -52,7 +52,7 @@ public static class DesktopLayoutStore
         try
         {
             Directory.CreateDirectory(Services.Storage.DataDir);
-            File.WriteAllText(LayoutsPath, JsonSerializer.Serialize(layouts, Opt));
+            Services.AtomicFile.WriteAllText(LayoutsPath, JsonSerializer.Serialize(layouts, Opt));
         }
         catch { }
     }
@@ -73,7 +73,7 @@ public static class DesktopLayoutStore
         try
         {
             Directory.CreateDirectory(Services.Storage.DataDir);
-            File.WriteAllText(AutoBaselinePath, JsonSerializer.Serialize(layout, Opt));
+            Services.AtomicFile.WriteAllText(AutoBaselinePath, JsonSerializer.Serialize(layout, Opt));
         }
         catch { }
     }

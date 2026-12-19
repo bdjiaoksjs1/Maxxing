@@ -207,7 +207,7 @@ public static class AiQuotaConfig
     private static void WriteAll(Dictionary<string, ProviderConfig> all)
     {
         Directory.CreateDirectory(Storage.DataDir);
-        File.WriteAllText(ConfigPath, JsonSerializer.Serialize(all, Opt));
+        AtomicFile.WriteAllText(ConfigPath, JsonSerializer.Serialize(all, Opt));
     }
 
     public static Dictionary<string, ProviderConfig> LoadAll()

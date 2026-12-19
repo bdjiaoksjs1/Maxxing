@@ -62,7 +62,7 @@ public static class AiQuotaService
         try
         {
             Directory.CreateDirectory(Storage.DataDir);
-            File.WriteAllText(CachePath, JsonSerializer.Serialize(list, JsonOpt));
+            AtomicFile.WriteAllText(CachePath, JsonSerializer.Serialize(list, JsonOpt));
         }
         catch { }
     }
@@ -1596,6 +1596,16 @@ public static class AiQuotaService
         }).ToList();
         q.UpdatedAt = n.FetchedAt;
     }
+
+    // ==================== 展示过滤 ====================
+
+    /// <summary>任务栏胶囊悬停只列有实时数据或已配置但请求失败的平台，未配置/未登录/未安装的平台不展示。</summary>
+    public static List<ProviderQuota> VisibleInTooltip(IEnumerable<ProviderQuota> quotas) =>
+        quotas.Where(q => q.IsLive || q.State == QuotaState.Error).ToList();
+
+    /// <summary>额度总览里额外展示的「已配置但暂无实时额度」平台；完全未配置的平台不直接铺在页面上。</summary>
+    public static List<ProviderQuota> ConfiguredWithoutLive(IEnumerable<ProviderQuota> quotas) =>
+        quotas.Where(q => !q.IsLive && (q.State == QuotaState.Error || AiQuotaConfig.IsConfigured(q.Id))).ToList();
 
     // ==================== 小工具 ====================
 
