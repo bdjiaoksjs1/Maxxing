@@ -1,0 +1,756 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using ClearLens.Models;
+using ClearLens.Services;
+
+namespace ClearLens;
+
+public partial class App : Application
+{
+    protected override async void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        if (e.Args.Any(a => a == "--selftest"))
+        {
+            await RunSelfTestAsync(e.Args);
+            Shutdown(0);
+            return;
+        }
+        if (e.Args.Any(a => a == "--unittest"))
+        {
+            RunUnitTests(e.Args);
+            Shutdown(0);
+            return;
+        }
+        if (e.Args.Any(a => a == "--fix-arp"))
+        {
+            RunFixArp(e.Args);
+            Shutdown(0);
+            return;
+        }
+        if (e.Args.Any(a => a == "--occupancy-test"))
+        {
+            await RunOccupancyTestAsync(e.Args);
+            Shutdown(0);
+            return;
+        }
+        if (e.Args.Any(a => a == "--battery-test"))
+        {
+            RunBatteryTest(e.Args);
+            Shutdown(0);
+            return;
+        }
+        if (e.Args.Any(a => a == "--quota-test"))
+        {
+            await RunQuotaTestAsync(e.Args);
+            Shutdown(0);
+            return;
+        }
+        if (e.Args.Any(a => a == "--usage-test"))
+        {
+            RunUsageTest(e.Args);
+            Shutdown(0);
+            return;
+        }
+        if (e.Args.Any(a => a == "--layout-test"))
+        {
+            RunLayoutTest(e.Args);
+            Shutdown(0);
+            return;
+        }
+        if (e.Args.Any(a => a == "--layout-roundtrip"))
+        {
+            RunLayoutRoundtripTest(e.Args);
+            Shutdown(0);
+            return;
+        }
+        var win = new MainWindow();
+        MainWindow = win;
+        win.Closed += (_, _) => Shutdown(0);
+        win.Show();
+    }
+
+    private static void RunUnitTests(string[] args)
+    {
+        string outPath = args.SkipWhile(a => a != "--out").Skip(1).FirstOrDefault()
+                         ?? Path.Combine(Path.GetTempPath(), "ClearLens_unittest.json");
+        var results = new List<object>();
+        int passed = 0, total = 0;
+
+        void Check(string name, bool ok, string detail = "")
+        {
+            total++;
+            if (ok) passed++;
+            results.Add(new { name, ok, detail });
+        }
+
+        // --- VersionMath.TryCompare ---
+        bool Cmp(string a, string b, int expect)
+        {
+            bool ok = VersionMath.TryCompare(a, b, out int c) && Math.Sign(c) == expect;
+            return ok;
+        }
+        Check("1.37.6 < 2.40.20", Cmp("1.37.6", "2.40.20", -1));
+        Check("8.02 > 8.0", Cmp("8.02", "8.0", 1));
+        Check("1.0.0.0 < 26334.1703.5459.7547", Cmp("1.0.0.0", "26334.1703.5459.7547", -1));
+        Check("1.113.0 == 1.113.0", Cmp("1.113.0", "1.113.0", 0));
+        Check("1.0.0-beta < 1.0.0", Cmp("1.0.0-beta", "1.0.0", -1));
+        Check("1.2026.203.300 < 1.2026.1201.200", Cmp("1.2026.203.300", "1.2026.1201.200", -1));
+        Check("v1.2.3 == 1.2.3", Cmp("v1.2.3", "1.2.3", 0));
+        Check("14.51.36247.0 < 14.52.37029.0", Cmp("14.51.36247.0", "14.52.37029.0", -1));
+        Check("非版本号不可比较", !VersionMath.TryCompare("abc", "1.0", out _));
+        Check("Unknown 不是版本号", !VersionMath.LooksLikeVersion("Unknown"));
+        Check("占位版本对识别", VersionMath.IsPlaceholderPair("1.0.0.0", "26334.1703.5459.7547"));
+        Check("普通版本对不误判为占位", !VersionMath.IsPlaceholderPair("1.0.0", "1.2.0"));
+        Check("同主次版本 8.0 / 8.0.0.1", VersionMath.SameMajorMinor("8.0.0.1", "8.0"));
+
+        // --- 版本号清洗 / 版本目录名 ---
+        Check("清洗 0.137.0+gee72a20", VersionMath.SanitizeVersion("0.137.0+gee72a20") == "0.137.0");
+        Check("清洗 6, 43, 18, 2", VersionMath.SanitizeVersion("6, 43, 18, 2") == "6.43.18.2");
+        Check("清洗 1.19.0+65", VersionMath.SanitizeVersion("1.19.0+65") == "1.19.0");
+        Check("清洗 1.0.0.0 (winblue…)", VersionMath.SanitizeVersion("1.0.0.0 (winblue.141024-1500)") == "1.0.0.0");
+        Check("版本目录 v1.1.1.12", VersionMath.ParseVersionFolderName("v1.1.1.12") == "1.1.1.12");
+        Check("版本目录 5.13.2", VersionMath.ParseVersionFolderName("5.13.2") == "5.13.2");
+        Check("版本目录 8.9.0.13361", VersionMath.ParseVersionFolderName("8.9.0.13361") == "8.9.0.13361");
+        Check("日期目录不是版本目录", VersionMath.ParseVersionFolderName("2026-10-26-14-15-17") == "");
+        Check("普通目录不是版本目录", VersionMath.ParseVersionFolderName("cef") == "");
+        Check("QQ 版本目录 9.9.38-55173", VersionMath.ParseVersionFolderName("9.9.38-55173") == "9.9.38.55173");
+        Check("QQ 9.9.38.55173 == 9.9.38.55173 -> Intercepted", St("9.9.38.55173", "9.9.38.55173", "热更新当前版本 versions\\config.json") == ClearLens.Models.VerifyStatus.Intercepted);
+
+        // --- Decide 规则矩阵（现行：实际安装版本 + 依据来源） ---
+        VerifyStatus St(string i, string a, string? s = null) => ScanService.Decide(i, a, s).status;
+        Check("正常可更新 -> Verified", St("1.96.2", "1.113.0", "应用清单 package.json") == ClearLens.Models.VerifyStatus.Verified);
+        Check("哔哩哔哩 热更新 1.21.1 -> 1.21.2 Verified", St("1.21.1", "1.21.2", "热更新版本状态") == ClearLens.Models.VerifyStatus.Verified);
+        Check("哔哩哔哩 已是 1.21.1 -> Intercepted", St("1.21.1", "1.21.1", "热更新版本状态") == ClearLens.Models.VerifyStatus.Intercepted);
+        Check("豆包 清单 2.39.22 -> 2.40.20 Verified", St("2.39.22", "2.40.20", "应用清单 app\\manifest.json") == ClearLens.Models.VerifyStatus.Verified);
+        Check("WorkBuddy 版本目录 5.13.2 == 5.13.2 -> Intercepted", St("5.13.2", "5.13.2", "版本目录 5.13.2") == ClearLens.Models.VerifyStatus.Intercepted);
+        Check("占位版本 -> Uncertain", St("1.0.0.0", "26334.1703.5459.7547") == ClearLens.Models.VerifyStatus.Uncertain);
+        Check("Unknown -> Uncertain", St("Unknown", "9.0.30729.6161") == ClearLens.Models.VerifyStatus.Uncertain);
+        Check("版本相同 -> Intercepted", St("2.0.0", "2.0.0") == ClearLens.Models.VerifyStatus.Intercepted);
+        Check("实际版本更高 -> Intercepted", St("3.0.0", "2.9.0") == ClearLens.Models.VerifyStatus.Intercepted);
+        Check("8.0.0.1 < 8.02 -> Verified", St("8.0.0.1", "8.02", "主程序文件 Bandizip.exe") == ClearLens.Models.VerifyStatus.Verified);
+        Check("理由里写明依据来源", ScanService.Decide("1.21.1", "1.21.2", "热更新版本状态").reason.Contains("热更新版本状态"));
+
+        // --- 绿色版 / 便携版判定规则 ---
+        Check("绿色版：Program Files 不算独立目录", PortableRules.IsSystemLikeDir(@"C:\Program Files\Foo"));
+        Check("绿色版：AppData 不算独立目录", PortableRules.IsSystemLikeDir(@"C:\Users\me\AppData\Local\Programs\X"));
+        Check("绿色版：盘符根目录不算独立目录", PortableRules.IsSystemLikeDir(@"D:\"));
+        Check("绿色版：D:\\FigmaPortable 是独立目录", !PortableRules.IsSystemLikeDir(@"D:\FigmaPortable"));
+        Check("绿色版：unins000.exe 是卸载程序", PortableRules.IsBadExeName("unins000.exe") && PortableRules.HasUninstallerName("unins000.exe"));
+        Check("绿色版：Uninstall.exe 是卸载程序", PortableRules.HasUninstallerName("Uninstall.exe"));
+        Check("绿色版：wpsupdate.exe 不是主程序", PortableRules.IsBadExeName("wpsupdate.exe"));
+        Check("绿色版：Set-up.exe 不是主程序", PortableRules.IsBadExeName("Set-up.exe"));
+        Check("绿色版：带版本号的安装包名不算主程序", PortableRules.IsBadExeName("atk-v-device-2.3.45.exe"));
+        Check("绿色版：LicenseServer 目录不算独立软件目录", PortableRules.IsSystemLikeDir(@"C:\Luxion_License_Server") && PortableRules.IsSystemLikeDir(@"C:\NX6-NX2007LicenseServer\Bin"));
+        Check("绿色版：installol.exe 不是主程序", PortableRules.IsBadExeName("installol.exe"));
+        Check("绿色版：License 守护进程产品名被排除", PortableRules.IsBadProductName("DEMO daemon"));
+        Check("绿色版：Figma.exe / Photoshop.exe 可作主程序", !PortableRules.IsBadExeName("Figma.exe") && !PortableRules.IsBadExeName("Photoshop.exe"));
+        Check("绿色版名称匹配：Antigravity 2.41.3 ↔ Antigravity", PortableRules.NameMatches("Antigravity 2.41.3", new[] { "Antigravity" }));
+        Check("绿色版名称匹配：Figma Agent ↛ Figma", !PortableRules.NameMatches("Figma Agent", new[] { "Figma" }));
+        Check("绿色版名称匹配：剪映专业版 ↔ 剪映专业版", PortableRules.NameMatches("剪映专业版", new[] { "剪映专业版" }));
+        Check("绿色版名称匹配：图吧工具箱2025.07 ↔ 图吧工具箱", PortableRules.NameMatches("图吧工具箱2025.07", new[] { "图吧工具箱" }));
+        Check("绿色版名称匹配：WizTree v4.34 ↔ WizTree", PortableRules.NameMatches("WizTree v4.34", new[] { "WizTree" }));
+        Check("绿色版目录覆盖：ARP 子目录命中", PortableRules.DirCoveredBy(@"X:\ExampleApp\data", new[] { @"X:\ExampleApp" }));
+        Check("绿色版目录覆盖：同名不同盘不误伤", !PortableRules.DirCoveredBy(@"C:\Program Files\Bandizip", new[] { @"X:\Bandizip" }));
+        Check("绿色版目录覆盖：忽略盘符根目录线索", !PortableRules.DirCoveredBy(@"X:\FigmaPortable", new[] { "X:\\" }));
+        Check("绿色版便携特征：Portable 目录名", PortableRules.HasPortableMarker("FigmaPortable", false, false));
+        Check("绿色版便携特征：单文件目录", PortableRules.HasPortableMarker("DesktopOK", true, false));
+        Check("绿色版便携特征：普通目录不算", !PortableRules.HasPortableMarker("DesktopOK", false, false));
+        Check("绿色版体积格式化", PortableRules.FormatSize(5 * 1048576) == "5.0 MB");
+        Check("绿色版：版本号等价比较（4.5.0 / 4.5.0.0 / v4.5.0.0）", PortableRules.VersionEquals("4.5.0", "4.5.0.0") && PortableRules.VersionEquals("v4.5.0.0", "4.5.0.0") && !PortableRules.VersionEquals("4.5.0.0", "4.6.0.0"));
+        Check("绿色版：便携启动器命名识别", PortableRules.IsLauncherName("SimpleMindPortable.exe") && PortableRules.IsLauncherName("AppLauncher.exe") && !PortableRules.IsLauncherName("Photoshop.exe"));
+        // --- 绿色版判定（v2.6.2 重做）：暂存目录、目录链接、安装包残留 ---
+        Check("绿色版：App.new-{GUID} 是更新暂存目录", PortableRules.IsStagingDirName(@"D:\PortableApp.new-{11111111-2222-3333-4444-555555555555}"));
+        Check("绿色版：App.old / App.tmp 是暂存目录", PortableRules.IsStagingDirName("Foo.old") && PortableRules.IsStagingDirName("Bar.tmp") && PortableRules.IsStagingDirName("Baz.new"));
+        Check("绿色版：正常目录名不算暂存目录", !PortableRules.IsStagingDirName("PortableApp1.0") && !PortableRules.IsStagingDirName("FigmaPortable") && !PortableRules.IsStagingDirName("Antigravity") && !PortableRules.IsStagingDirName("WPS Office"));
+        Check("绿色版：无链接的路径原样返回", PortableRules.ResolveRealPath(@"D:\FigmaPortable") == @"D:\FigmaPortable");
+        string jyApps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JianyingPro", "Apps");
+        bool jyIsLink = false;
+        try { jyIsLink = Directory.Exists(jyApps) && (File.GetAttributes(jyApps) & FileAttributes.ReparsePoint) != 0; } catch { }
+        string jyReal = PortableRules.ResolveRealPath(jyApps);
+        Check("绿色版：目录链接展开成真实路径", !jyIsLink || (jyReal.Length > 3 && !jyReal.Equals(jyApps, StringComparison.OrdinalIgnoreCase)));
+        string wpsLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "WPS Office");
+        bool wpsIsLink = false;
+        try { wpsIsLink = Directory.Exists(wpsLink) && (File.GetAttributes(wpsLink) & FileAttributes.ReparsePoint) != 0; } catch { }
+        string wpsReal = PortableRules.ResolveRealPath(wpsLink);
+        Check("绿色版：目录链接展开后与登记目录重合", !wpsIsLink || PortableRules.DirCoveredBy(wpsReal, new[] { wpsReal }) && !wpsReal.Equals(wpsLink, StringComparison.OrdinalIgnoreCase));
+
+        // --- winget 误报修复：卸载登记写回 ---
+        var kp = ArpRepairService.ParseKeyPath(@"LocalMachine\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\QQ");
+        Check("修复：解析卸载登记路径（HKLM）", kp != null && kp.Value.hive == Microsoft.Win32.RegistryHive.LocalMachine && kp.Value.subKey.EndsWith(@"Uninstall\QQ"));
+        var kp2 = ArpRepairService.ParseKeyPath(@"CurrentUser\Software\Microsoft\Windows\CurrentVersion\Uninstall\BFD312E9-1019-4F57-9F44-F86246833B50");
+        Check("修复：解析卸载登记路径（HKCU）", kp2 != null && kp2.Value.hive == Microsoft.Win32.RegistryHive.CurrentUser);
+        Check("修复：不可识别的登记路径返回空", ArpRepairService.ParseKeyPath(@"D:\not-a-reg-path") == null && ArpRepairService.ParseKeyPath("") == null);
+        Check("修复：脱掉图标路径的 ,0 后缀", ArpRepairService.IconExe(@"D:\Tools\QQ.exe,0") == @"D:\Tools\QQ.exe" && ArpRepairService.IconExe("\"C:\\A\\b.exe\"") == @"C:\A\b.exe");
+        Check("修复：解析卸载命令里的 exe 路径", ArpRepairService.CommandExe("\"D:\\AppDir\\Uninstall.exe\"") == @"D:\AppDir\Uninstall.exe" && ArpRepairService.CommandExe(@"C:\A\unins000.exe /SILENT") == @"C:\A\unins000.exe");
+        const string testKey = @"Software\MaxxingRepairTest";
+        try
+        {
+            using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(testKey))
+            {
+                k!.SetValue("DisplayVersion", "5.12.3");
+                k.SetValue("DisplayName", "TestApp 5.12.3");
+                k.SetValue("DisplayIcon", @"C:\no-such-dir\TestApp.exe,0");
+                k.SetValue("UninstallString", "\"C:\\no-such-dir\\Uninstall.exe\"");
+            }
+            string fakeDir = Path.Combine(Path.GetTempPath(), "MaxxingRepairTestDir");
+            Directory.CreateDirectory(fakeDir);
+            string fakeExe = Path.Combine(fakeDir, "TestApp.exe");
+            string fakeUn = Path.Combine(fakeDir, "Uninstall.exe");
+            File.WriteAllText(fakeExe, "x");
+            File.WriteAllText(fakeUn, "x");
+            var rr = ArpRepairService.RepairCore(@"CurrentUser\" + testKey, "5.13.2", fakeExe, fakeDir);
+            using var k2 = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(testKey);
+            Check("修复：把实际版本写回 DisplayVersion", rr.Success && (k2!.GetValue("DisplayVersion") as string) == "5.13.2");
+            Check("修复：显示名称里的旧版本号一起更新", (k2!.GetValue("DisplayName") as string) == "TestApp 5.13.2");
+            Check("修复：失效的图标与卸载路径改回实际位置", (k2.GetValue("DisplayIcon") as string) == fakeExe + ",0" && (k2.GetValue("UninstallString") as string) == "\"" + fakeUn + "\"");
+            Check("修复：改动逐条记录", rr.Changes.Count == 4);
+            try { Directory.Delete(fakeDir, true); } catch { }
+        }
+        finally
+        {
+            try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(testKey, false); } catch { }
+        }
+
+        // --- 解除占用规则 ---
+        Check("占用：同目录文件属于目标目录", OccupancyRules.IsUnderDirectory(@"C:\Apps\Foo\foo.exe", @"C:\Apps\Foo"));
+        Check("占用：大小写不敏感", OccupancyRules.IsUnderDirectory(@"c:\apps\foo\sub\a.dll", @"C:\Apps\FOO\"));
+        Check("占用：Foo2 不属于 Foo", !OccupancyRules.IsUnderDirectory(@"C:\Apps\Foo2\foo.exe", @"C:\Apps\Foo"));
+        Check("占用：目录外文件不匹配", !OccupancyRules.IsUnderDirectory(@"C:\Apps\Bar\foo.exe", @"C:\Apps\Foo"));
+        Check("占用：lsass 受保护", OccupancyRules.IsProtectedName("lsass.exe"));
+        Check("占用：explorer 可谨慎关闭", !OccupancyRules.IsProtectedName("explorer.exe") && OccupancyRules.ClassifyRisk("explorer.exe", false, false) == OccupancyRisk.Caution);
+        Check("占用：目录内普通进程建议关闭", OccupancyRules.ClassifyRisk("BatteryHub.exe", true, false) == OccupancyRisk.Safe && OccupancyRules.DefaultSelected(OccupancyRisk.Safe));
+        Check("占用：目录外进程谨慎关闭且默认不选", OccupancyRules.ClassifyRisk("hook.exe", false, false) == OccupancyRisk.Caution && !OccupancyRules.DefaultSelected(OccupancyRisk.Caution));
+        Check("占用：受保护进程不可选", OccupancyRules.ClassifyRisk("csrss.exe", true, false) == OccupancyRisk.Protected && !OccupancyRules.DefaultSelected(OccupancyRisk.Protected));
+        Check("占用：系统服务受保护", OccupancyRules.ClassifyRisk("随便", true, true, "rpcss") == OccupancyRisk.Protected);
+        Check("占用：过宽目录被拒绝", OccupancyRules.IsTooBroadDirectory(@"C:\") && OccupancyRules.IsTooBroadDirectory(@"C:\Program Files") && OccupancyRules.IsTooBroadDirectory(Environment.GetFolderPath(Environment.SpecialFolder.Windows)));
+        Check("占用：具体软件目录可诊断", !OccupancyRules.IsTooBroadDirectory(@"D:\FigmaPortable") && !OccupancyRules.IsTooBroadDirectory(@"C:\Users\me\AppData\Local\Programs\BatteryHub"));
+        Check("占用：识别文件占用类报错", OccupancyRules.LooksLikeLockFailure("winget 退出码 0x80070020：另一个程序正在使用此文件") && OccupancyRules.LooksLikeLockFailure("Access is denied"));
+        Check("占用：普通网络报错不误判", !OccupancyRules.LooksLikeLockFailure("winget 退出码 0x80072EE7：网络超时"));
+        Check("占用：服务 ImagePath 去引号和参数", OccupancyRules.NormalizeServiceImagePath("\"C:\\Program Files\\Foo\\FooSvc.exe\" -k netsvcs") == @"C:\Program Files\Foo\FooSvc.exe");
+        Check("占用：服务 ImagePath 去 \\??\\ 前缀", OccupancyRules.NormalizeServiceImagePath(@"\??\C:\Foo\svc.exe") == @"C:\Foo\svc.exe");
+        var protectedItem = new OccupierItem { Name = "lsass.exe", Risk = OccupancyRisk.Protected, IsSelected = true };
+        Check("占用：受保护项即使赋值也不选中", !protectedItem.IsSelected && !protectedItem.CanSelect && protectedItem.RiskLabel == "受保护");
+        var safeItem = new OccupierItem { Name = "Foo.exe", Pid = 1234, Risk = OccupancyRisk.Safe, SourceLabel = "安装目录进程", IsSelected = true };
+        Check("占用：占用者信息展示", safeItem.IsSelected && safeItem.MetaLine.Contains("PID 1234") && safeItem.RiskLabel == "建议关闭");
+
+        // --- 外设电量 ---
+        string sampleHex = "0000006D00000063000000680000006F00000073000000650000003A000000760000003900000070000000720000006F00000032";
+        Check("外设：UTF-32 十六进制 key 解码", PeripheralBatteryService.DecodeHistoryKey(sampleHex) == "mchose:v9pro2");
+        Check("外设：非法 key 不崩溃", PeripheralBatteryService.DecodeHistoryKey("xyz") == "" && PeripheralBatteryService.DecodeHistoryKey("") == "");
+        string histFile = Path.Combine(Path.GetTempPath(), "clearlens_hist_" + Guid.NewGuid().ToString("N") + ".tsv");
+        try
+        {
+            long u1 = DateTimeOffset.Now.AddMinutes(-30).ToUnixTimeSeconds();
+            long u2 = DateTimeOffset.Now.AddMinutes(-5).ToUnixTimeSeconds();
+            File.WriteAllLines(histFile, new[]
+            {
+                $"{u1}\t{sampleHex}\t55\t0",
+                $"{u2}\t{sampleHex}\t66\t0",
+                $"{u2}\tplain:key\t77\t1"
+            });
+            var parsed = PeripheralBatteryService.ParseBatteryHistory(histFile);
+            Check("外设：历史文件 hex key 解码后与设备 key 对齐",
+                parsed.TryGetValue("mchose:v9pro2", out var hit) && hit.Count == 2 && hit[0].Percent == 55 && hit[1].Percent == 66
+                && parsed.TryGetValue("plain:key", out var plain) && plain.Count == 1 && plain[0].Charging);
+        }
+        finally { try { File.Delete(histFile); } catch { } }
+        var now = DateTime.Now;
+        var pd = new PeripheralDevice
+        {
+            Name = "测试耳机", Kind = PeripheralKind.Headset, Via = "2.4 GHz 接收器", Percent = 80,
+            History = new List<BatterySample>
+            {
+                new() { Time = now.AddHours(-2), Percent = 80 },
+                new() { Time = now.AddHours(-1), Percent = 70 },
+                new() { Time = now.AddMinutes(-10), Percent = 60 },
+                new() { Time = now.AddDays(-3), Percent = 90 },
+            }
+        };
+        Check("外设：24 小时统计与曲线数据", pd.Last24h.Count == 3 && pd.Has24hChart && pd.HistorySummary24h.Contains("最高 80%") && pd.HistorySummary24h.Contains("最低 60%") && pd.HistorySummary24h.Contains("平均 70%"));
+        Check("外设：7 天统计包含更早采样", pd.Last7d.Count == 4 && pd.Has7dChart && pd.HistorySummary7d.Contains("最高 90%"));
+        Check("外设：状态标签", pd.KindLabel == "耳机" && pd.StatusLabel == "实时" && pd.PercentText == "80%" && pd.StatusLine.Contains("2.4 GHz 接收器"));
+        var ps = new PeripheralSnapshot { LowThreshold = 20 };
+        ps.Devices.Add(new PeripheralDevice { Name = "低电鼠标", Percent = 15, Connected = true, Charging = false });
+        ps.Devices.Add(new PeripheralDevice { Name = "充电耳机", Percent = 10, Connected = true, Charging = true });
+        ps.Devices.Add(new PeripheralDevice { Name = "离线键盘", Percent = 5, Connected = false });
+        Check("外设：低电量只统计已连接且未充电设备", ps.LowCount == 1 && ps.LowDevices[0].Name == "低电鼠标" && ps.Summary.Contains("1 个电量偏低"));
+        Check("外设：CSV 转义正确", PeripheralBatteryService.Csv("耳机,Pro \"X\"") == "\"耳机,Pro \"\"X\"\"\"" && PeripheralBatteryService.Csv("普通") == "普通");
+        Check("外设：无设备时如实空态", !new PeripheralSnapshot().Available && new PeripheralSnapshot().Summary.Contains("尚未发现"));
+
+        // --- 品牌图形（胶囊与品牌卡用的 logo） ---
+        Check("外设：内置至少 26 个品牌的矢量 logo（含迈从）", BrandLogos.Count >= 26 && (BrandLogos.For("mchose")?.Length ?? 0) > 60 && BrandLogos.For("razer") != null && BrandLogos.For("unknownbrand") == null);
+        bool allLogoParse = true; string badLogo = "";
+        foreach (var lk in BrandLogos.Keys)
+        {
+            try
+            {
+                var lg = System.Windows.Media.Geometry.Parse(BrandLogos.For(lk)!);
+                var lb = lg.Bounds;
+                if (lg.IsEmpty() || lb.Width < 4 || lb.Height < 2.5) { allLogoParse = false; badLogo = lk; }
+            }
+            catch { allLogoParse = false; badLogo = lk; }
+        }
+        Check("外设：内置 logo 路径都能解析且尺寸合理", allLogoParse, badLogo);
+        Check("外设：logo 表的键都对得上品牌表", BrandLogos.Keys.All(k => string.Equals(PeripheralBrands.Match(k + ":dev", null)?.Key, k, StringComparison.OrdinalIgnoreCase)));
+        var brandGroups = PeripheralBrands.BuildGroups(new[]
+        {
+            new PeripheralDevice { Key = "mchose:v9pro2", Name = "MCHOSE V9 Pro 2", Kind = PeripheralKind.Headset, Percent = 62 },
+            new PeripheralDevice { Key = "rapoo:vt9", Name = "RAPOO VT9", Kind = PeripheralKind.Mouse, Percent = 70 },
+        });
+        var mchoseGroup = brandGroups.FirstOrDefault(x => x.Key == "mchose");
+        var rapooGroup = brandGroups.FirstOrDefault(x => x.Key == "rapoo");
+        Check("外设：归组带着品牌 logo，没收录的品牌 logo 为空", mchoseGroup != null && mchoseGroup.Logo == BrandLogos.For("mchose") && rapooGroup != null && rapooGroup.Logo == "");
+        Check("外设：无 logo 品牌回退首字母", BrandGlyph.Initial(mchoseGroup?.Mark) == "M" && BrandGlyph.Initial("rapoo") == "R" && BrandGlyph.Initial("8BitDo") == "8" && BrandGlyph.Initial("") == "?");
+        Check("外设：深色品牌色在胶囊里提亮，亮色品牌色保持原样",
+            BrandGlyph.Lift(System.Windows.Media.Color.FromRgb(17, 17, 17)).R > 130
+            && BrandGlyph.Lift(System.Windows.Media.Color.FromRgb(37, 99, 235)) == System.Windows.Media.Color.FromRgb(37, 99, 235));
+        Check("外设：新增品牌按协议 key 前缀或名称正确归组",
+            PeripheralBrands.Match("rog:0b05", null)?.Key == "rog"
+            && PeripheralBrands.Match("ps:0e53", null)?.Key == "playstation"
+            && PeripheralBrands.Match("g435:0x", null)?.Key == "logitech"
+            && PeripheralBrands.Match("atk_keyboard:5088", null)?.Key == "atk"
+            && PeripheralBrands.Match("flydigi:vader4", "Flydigi Vader 4 Pro")?.Key == "flydigi"
+            && PeripheralBrands.Match("unknown:1", "普通设备") == null);
+        Check("外设：飞智内置官方矢量标志", (BrandLogos.For("flydigi")?.Length ?? 0) > 200);
+        Check("外设：原生轮询引擎登记了全部厂商驱动与回退", ClearLens.Services.Battery.BatteryEngine.Drivers.Count(d => d.Vendor) >= 50 && ClearLens.Services.Battery.BatteryEngine.Drivers.Any(d => !d.Vendor && d.Name.Contains("HID")));
+
+        // --- 软件推荐 ---
+        var recs = RecommendationCatalog.BuildAll();
+        Check("推荐：清单至少 12 款且每款都有 https 官网", recs.Count >= 12 && recs.All(a => a.OfficialUrl.StartsWith("https://") && a.Description.Length > 10));
+        Check("推荐：清单字段齐全、只查标准安装位置", recs.Count >= 12 && recs.All(a => a.Name.Length > 0 && a.Tagline.Length > 0 && a.OfficialUrl.StartsWith("https://") && a.CandidatePaths.Count > 0 && a.CandidatePaths.All(p => p.StartsWith(@"C:\Program Files", StringComparison.OrdinalIgnoreCase))));
+        Check("推荐：winget id 不含空格且命令格式正确", recs.Where(a => a.WingetId.Length > 0).All(a => !a.WingetId.Contains(' ') && a.WingetCommand == $"winget install --id {a.WingetId} -e"));
+        Check("推荐：分类覆盖文件、系统、看图和科研", new[] { "文件与磁盘", "卸载与系统", "看图与设计", "科研工具" }.All(c => recs.Any(a => a.Category == c)));
+
+        // --- AI 额度 ---
+        var ws = new List<UsageSession>
+        {
+            new() { LastActive = new DateTime(2026, 12, 18, 10, 0, 0), Credits = 10.5m, Turns = 3 },
+            new() { LastActive = new DateTime(2026, 12, 16, 9, 0, 0), Credits = 4.5m, Turns = 2 },
+            new() { LastActive = new DateTime(2026, 11, 30, 9, 0, 0), Credits = 7m, Turns = 1 },
+        };
+        var d18 = new DateTime(2026, 12, 18);
+        Check("额度：周一作为一周起点", AiUsageMath.WeekStart(d18) == new DateTime(2026, 12, 14) && AiUsageMath.WeekStart(new DateTime(2026, 12, 14)) == new DateTime(2026, 12, 14) && AiUsageMath.WeekStart(new DateTime(2026, 12, 20)) == new DateTime(2026, 12, 14));
+        Check("额度：WorkBuddy 今日/本周/累计", AiUsageMath.WorkBuddySum(ws, d18) == 10.5m && AiUsageMath.WorkBuddySum(ws, new DateTime(2026, 12, 14)) == 15m && AiUsageMath.WorkBuddySum(ws) == 22m);
+        var ds = new List<UsageSession>
+        {
+            new() { LastActive = d18.AddHours(9), InputTokens = 1_000_000, OutputTokens = 200_000, CacheReadTokens = 10_000_000, EstimatedCostUsd = 0.3m },
+            new() { LastActive = new DateTime(2026, 12, 10), InputTokens = 500_000, OutputTokens = 100_000, CacheReadTokens = 5_000_000, EstimatedCostUsd = 0.1m },
+        };
+        var sumToday = AiUsageMath.DeepSeekSum(ds, d18);
+        var sumAll = AiUsageMath.DeepSeekSum(ds);
+        Check("额度：DeepSeek token 与成本按时间窗汇总", sumToday.Total == 11_200_000 && sumToday.Input == 1_000_000 && sumToday.Output == 200_000 && sumToday.CacheRead == 10_000_000 && sumToday.Cost == 0.3m && sumAll.Total == 16_800_000 && sumAll.Cost == 0.4m);
+        Check("额度：豆包手动明细按日期汇总", AiUsageMath.DoubaoSum(new[] { new ManualUsageEntry { Date = d18, Amount = 12.5m }, new ManualUsageEntry { Date = d18.AddDays(-2), Amount = 7.5m }, new ManualUsageEntry { Date = d18.AddDays(-20), Amount = 3m } }, d18) == 12.5m && AiUsageMath.DoubaoSum(new[] { new ManualUsageEntry { Date = d18, Amount = 12.5m }, new ManualUsageEntry { Date = d18.AddDays(-2), Amount = 7.5m } }, new DateTime(2026, 12, 14)) == 20m);
+        Check("额度：数字格式化", AiUsageMath.FormatTokens(197_020_000) == "1.97 亿" && AiUsageMath.FormatTokens(12_345) == "1.23 万" && AiUsageMath.FormatCredit(1234.5m) == "1,234.50" && AiUsageMath.FormatCredit(25.13m) == "25.13" && AiUsageMath.FormatUsd(1.735m) == "$1.735");
+        var snap = AiUsageService.Load();
+        if (Storage.IsDevEdition)
+        {
+            Check("开发版：未配置时不读取本机 WorkBuddy 会话", snap.WorkBuddySessions.Count == 0 && snap.WorkBuddyError.Length == 0);
+            Check("开发版：未配置时不读取本机 DeepSeek 会话", snap.DeepSeekSessions.Count == 0 && snap.DeepSeekError.Length == 0);
+            Check("开发版：未配置时不读取本机余额与插件缓存", !snap.DeepSeekBalanceCny.HasValue && !snap.WorkBuddyBalanceRemaining.HasValue);
+        }
+        else
+        {
+            Check("额度：真实读取 WorkBuddy 会话额度", snap.WorkBuddyError.Length == 0 && snap.WorkBuddySessions.Count > 0 && snap.WorkBuddySessions.All(s => (s.Credits ?? 0) > 0 && s.Turns > 0));
+            Check("额度：真实读取 DeepSeek token 与客户端余额缓存", snap.DeepSeekError.Length == 0 && snap.DeepSeekSessions.Count > 0 && snap.DeepSeekSessions.Sum(s => s.TotalTokens) > 0 && snap.DeepSeekBalanceCny.HasValue && snap.DeepSeekBalanceCny > 0);
+            Check("额度：本机 WorkBuddy 插件缓存余额可读", snap.WorkBuddyBalanceRemaining.HasValue && snap.WorkBuddyBalanceRemaining > 0 && snap.WorkBuddyBalanceTotal.HasValue);
+        }
+
+        // --- 多平台实时额度解析（Codex / Gemini / 豆包方舟）---
+        var codexSample = "{\"plan_type\":\"plus\",\"rate_limit\":{\"primary_window\":{\"used_percent\":25,\"limit_window_seconds\":18000,\"reset_at\":1893456000},\"secondary_window\":{\"used_percent\":60,\"limit_window_seconds\":604800,\"reset_at\":1893974400}},\"credits\":{\"has_credits\":true,\"unlimited\":false,\"balance\":12.5}}";
+        var cq = AiQuotaService.ParseCodexUsage(codexSample);
+        Check("额度解析：Codex 5 小时/每周窗口与剩余百分比", cq.State == QuotaState.Ok && cq.Plan == "Plus" && cq.Windows.Count == 2 && cq.Windows[0].Label == "5 小时" && Math.Abs(cq.Windows[0].RemainingPercent - 75) < 0.001 && cq.Windows[1].Label == "每周" && Math.Abs(cq.Windows[1].RemainingPercent - 40) < 0.001 && cq.Headline == "75%" && cq.DetailLine.Contains("$12.5"));
+        Check("额度解析：窗口长度标签", AiQuotaService.WindowLabel(18000) == "5 小时" && AiQuotaService.WindowLabel(604800) == "每周" && AiQuotaService.WindowLabel(86400) == "24 小时" && AiQuotaService.WindowLabel(2592000) == "每月");
+        var arkSample = "{\"viewer\":{\"auth_method\":\"oauth\"},\"items\":[{\"product\":\"coding-plan\",\"subscribed\":true,\"periods\":[{\"label\":\"session\",\"percent\":40,\"reset_at\":1893456000},{\"label\":\"weekly\",\"percent\":70}]}]}";
+        var aq = AiQuotaService.ParseArkcliUsage(arkSample);
+        Check("额度解析：豆包方舟 Coding Plan 周期", aq.State == QuotaState.Ok && aq.Plan == "Coding Plan" && aq.Windows.Count == 2 && aq.Windows[0].Label == "5 小时" && Math.Abs(aq.Windows[0].RemainingPercent - 60) < 0.001 && aq.Windows[1].Label == "本周" && Math.Abs(aq.Windows[1].RemainingPercent - 30) < 0.001 && aq.Headline == "30%");
+        var arkNone = AiQuotaService.ParseArkcliUsage("{\"viewer\":{\"auth_method\":\"none\"},\"items\":[]}");
+        Check("额度解析：豆包方舟未登录识别", arkNone.State == QuotaState.NotConfigured && arkNone.StatusText == "未登录");
+        var gemSample = "{\"buckets\":[{\"modelId\":\"gemini-2.5-pro\",\"remainingFraction\":0.8,\"resetTime\":\"2030-01-01T00:00:00Z\"},{\"modelId\":\"gemini-2.5-flash\",\"remainingFraction\":0.95},{\"modelId\":\"gemini-2.5-flash-lite\",\"remainingFraction\":0.6}]}";
+        var gq = AiQuotaService.ParseGeminiQuota(gemSample, "a@b.com", "Free");
+        Check("额度解析：Gemini Pro/Flash/Flash Lite 分桶", gq.State == QuotaState.Ok && gq.Windows.Count == 3 && gq.Windows[0].Label == "Pro" && Math.Abs(gq.Windows[0].RemainingPercent - 80) < 0.001 && gq.Windows[1].Label == "Flash" && gq.Windows[2].Label == "Flash Lite" && gq.Headline == "60%" && gq.DetailLine.StartsWith("a@b.com"));
+        var resetAt = AiQuotaService.ParseResetHeader("1h30m");
+        Check("额度解析：Reset 时长请求头", resetAt.HasValue && Math.Abs((resetAt.Value - DateTime.Now.AddMinutes(90)).TotalMinutes) < 2);
+        var claudeSample = "{\"five_hour\":{\"utilization\":22,\"resets_at\":\"2030-01-01T00:00:00Z\"},\"seven_day\":{\"utilization\":64.5,\"resets_at\":\"2030-01-07T00:00:00Z\"},\"seven_day_opus\":null}";
+        var clq = AiQuotaService.ParseClaudeUsage(claudeSample);
+        Check("额度解析：Claude 5 小时/每周窗口", clq.State == QuotaState.Ok && clq.Windows.Count == 2 && clq.Windows[0].Label == "5 小时" && Math.Abs(clq.Windows[0].RemainingPercent - 78) < 0.001 && Math.Abs(clq.Windows[1].RemainingPercent - 35.5) < 0.001 && clq.Headline == "78%");
+        var copilotSample = "{\"copilot_plan\":\"individual\",\"quota_reset_date\":\"2030-01-01\",\"quota_snapshots\":{\"premium_interactions\":{\"entitlement\":300,\"remaining\":225,\"percent_remaining\":75,\"unlimited\":false},\"chat\":{\"entitlement\":50,\"remaining\":45,\"percent_remaining\":90,\"unlimited\":false}}}";
+        var cpp = AiQuotaService.ParseCopilotUsage(copilotSample);
+        Check("额度解析：GitHub Copilot 请求快照", cpp.State == QuotaState.Ok && cpp.Plan == "Individual" && cpp.Windows.Count == 2 && Math.Abs(cpp.Windows[0].RemainingPercent - 75) < 0.001 && cpp.Windows[0].Detail == "225 / 300 次" && cpp.Headline == "75%");
+        var cursorSample = "{\"gpt-4\":{\"numRequests\":40,\"maxRequestUsage\":200},\"startOfMonth\":\"2030-01-01T00:00:00Z\"}";
+        var cur = AiQuotaService.ParseCursorUsage(cursorSample);
+        Check("额度解析：Cursor 本月请求", cur.State == QuotaState.Ok && cur.Windows.Count == 1 && Math.Abs(cur.Windows[0].RemainingPercent - 80) < 0.001 && cur.Headline == "80%" && cur.Windows[0].Detail == "40 / 200 次");
+        var kimiSample = "{\"data\":{\"available_balance\":14.55,\"voucher_balance\":2,\"cash_balance\":12.55,\"currency\":\"CNY\"}}";
+        var km = AiQuotaService.ParseKimiBalance(kimiSample);
+        Check("额度解析：Kimi 账户余额", km.State == QuotaState.Ok && km.Headline == "¥14.55" && km.HeadlineLabel == "余额" && km.Windows.Count == 3);
+        var orSample = "{\"data\":{\"total_credits\":20,\"total_usage\":5}}";
+        var orr = AiQuotaService.ParseOpenRouterCredits(orSample);
+        Check("额度解析：OpenRouter 余额与百分比", orr.State == QuotaState.Ok && orr.Headline == "$15.00" && Math.Abs((orr.Percent ?? 0) - 75) < 0.001 && orr.Windows[0].Detail == "$15.00 / $20.00");
+        var orKey = AiQuotaService.ParseOpenRouterKey("{\"data\":{\"limit\":10,\"usage\":2.5,\"limit_remaining\":7.5}}");
+        Check("额度解析：OpenRouter /key 限额", orKey.State == QuotaState.Ok && orKey.Headline == "$7.50" && Math.Abs((orKey.Percent ?? 0) - 75) < 0.001);
+        AiQuotaService.ApplyToSnapshot(snap, new List<NetworkQuotaResult>());
+        Check("额度：统一平台清单包含 20 个常见 AI Agent 平台", snap.Quotas.Count == 20 && new[] { "workbuddy", "deepseek", "doubao", "codex", "gemini", "claude", "copilot", "cursor", "kimi", "openrouter", "qwen", "zhipu", "minimax", "grok", "windsurf", "trae", "qoder", "codebuddy", "antigravity", "cline" }.All(id => snap.Quotas.Any(q => q.Id == id)) && (Storage.IsDevEdition || (snap.Quotas.First(q => q.Id == "workbuddy").State == QuotaState.Ok && snap.Quotas.First(q => q.Id == "deepseek").State == QuotaState.Ok)));
+        Check("额度：每个平台都有品牌 logo", snap.Quotas.All(q => ClearLens.ProviderLogos.Create(q.Id, 24) != null));
+        Check("额度：20 个平台都有可打开的配置说明", snap.Quotas.All(q => AiQuotaConfig.Guide(q.Id) is { Guide.Length: > 0 } g && (g.Id == q.Id) && g.Name.Length > 0) && AiQuotaConfig.Guides.Count == 20);
+        Check("额度：20 个平台都提供输入项（Key / 目录 / 备注）", AiQuotaConfig.Guides.All(g => g.ShowKey || g.ShowExtra) && AiQuotaConfig.Guides.Any(g => g.ShowExtra && g.IsLocalData) && AiQuotaConfig.Guides.Any(g => g.Kind == "presence"));
+        Check("版本：构建版本标识与目录隔离一致", (Storage.IsDevEdition && Storage.EditionName == "开发版" && Storage.DataDir.EndsWith("MaxxingDev", StringComparison.OrdinalIgnoreCase)) || (!Storage.IsDevEdition && Storage.EditionName == "正常版" && Storage.DataDir.EndsWith("Maxxing", StringComparison.OrdinalIgnoreCase)));
+
+        // --- 桌面布局 ---
+        var p1 = new List<DesktopIcon> { new() { Name = "A", X = 10, Y = 20 }, new() { Name = "B", X = 30, Y = 40 } };
+        var p2 = new List<DesktopIcon> { new() { Name = "A", X = 10, Y = 20 }, new() { Name = "B", X = 30, Y = 40 } };
+        var p3 = new List<DesktopIcon> { new() { Name = "A", X = 10, Y = 20 }, new() { Name = "B", X = 36, Y = 40 } };
+        Check("桌面布局：坐标比较可识别一致与偏移", DesktopLayoutService.SamePositions(p1, p2) && !DesktopLayoutService.SamePositions(p1, p3) && !DesktopLayoutService.SamePositions(p1, p1.Take(1).ToList()));
+        var lr = DesktopLayoutService.ReadIcons();
+        Check("桌面布局：真实读取桌面 SysListView32 图标与坐标", lr.Success && lr.Icons.Count > 0 && lr.ScreenWidth > 0 && lr.Icons.All(i => i.Name.Length > 0), lr.Error);
+
+        try
+        {
+            File.WriteAllText(outPath, JsonSerializer.Serialize(new { total, passed, results }, new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            }));
+        }
+        catch { }
+    }
+
+    private static void RunBatteryTest(string[] args)
+    {
+        string outPath = args.SkipWhile(a => a != "--out").Skip(1).FirstOrDefault()
+            ?? Path.Combine(Path.GetTempPath(), "clearlens-battery.json");
+        try
+        {
+            var snap = PeripheralBatteryService.Load(20);
+            var payload = new
+            {
+                available = snap.Available,
+                summary = snap.Summary,
+                sourceName = snap.SourceName,
+                sourcePath = snap.SourcePath,
+                sourceNote = snap.SourceNote,
+                dataUpdated = snap.DataUpdated?.ToString("yyyy-MM-dd HH:mm:ss"),
+                scanTime = snap.ScanTime.ToString("yyyy-MM-dd HH:mm:ss"),
+                lowThreshold = snap.LowThreshold,
+                lowCount = snap.LowCount,
+                errorNote = snap.ErrorNote,
+                devices = snap.Devices.Select(d => new
+                {
+                    key = d.Key,
+                    name = d.Name,
+                    kind = d.KindLabel,
+                    via = d.Via,
+                    percent = d.Percent,
+                    connected = d.Connected,
+                    charging = d.Charging,
+                    status = d.StatusLabel,
+                    historyTotal = d.History.Count,
+                    history24h = d.Last24h.Count,
+                    history7d = d.Last7d.Count,
+                    summary24h = d.HistorySummary24h,
+                    summary7d = d.HistorySummary7d,
+                    lastCharge = d.LastChargeText
+                }).ToList(),
+                csv = PeripheralBatteryService.ExportCsv(snap)
+            };
+            var opt = new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+            };
+            File.WriteAllText(outPath, JsonSerializer.Serialize(payload, opt));
+            Console.WriteLine($"battery-test: {snap.Summary} · {snap.Devices.Count} devices → {outPath}");
+        }
+        catch (Exception ex)
+        {
+            File.WriteAllText(outPath, JsonSerializer.Serialize(new { error = ex.Message }));
+            Console.WriteLine("battery-test error: " + ex.Message);
+        }
+    }
+
+    private static async Task RunQuotaTestAsync(string[] args)
+    {
+        string outPath = args.SkipWhile(a => a != "--out").Skip(1).FirstOrDefault()
+            ?? Path.Combine(Path.GetTempPath(), "maxxing-quota.json");
+        try
+        {
+            var snap = AiUsageService.Load();
+            var net = await AiQuotaService.RefreshNetworkAsync(true);
+            AiQuotaService.ApplyToSnapshot(snap, net);
+            var payload = new
+            {
+                generatedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                codexAuth = AiQuotaService.CodexAuthPath,
+                codexAuthExists = File.Exists(AiQuotaService.CodexAuthPath),
+                geminiCredsExists = File.Exists(AiQuotaService.GeminiCredsPath),
+                network = net.Select(n => new { n.Id, state = n.State.ToString(), n.StatusText, n.Headline, n.HeadlineLabel, n.Percent, n.Plan, n.DetailLine, n.Hint, windows = n.Windows.Select(w => new { w.Label, w.HasPercent, w.RemainingPercent, w.UsedPercent, resetAt = w.ResetAt?.ToString("yyyy-MM-dd HH:mm:ss"), w.Detail }), n.FetchedAt }),
+                quotas = snap.Quotas.Select(q => new { q.Id, q.Name, state = q.State.ToString(), q.StatusText, q.Headline, q.HeadlineLabel, q.Percent, q.Plan, q.DetailLine, q.Hint, q.Badge, q.ShortName, q.TooltipText, q.CapsuleText, q.IsLive, windows = q.Windows.Select(w => new { w.Label, w.HasPercent, w.RemainingPercent, w.UsedPercent, w.Detail }) }),
+            };
+            File.WriteAllText(outPath, JsonSerializer.Serialize(payload, new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            }));
+            Console.WriteLine($"quota-test: " + string.Join(" | ", snap.Quotas.Select(q => $"{q.ShortName}:{q.StatusText} {q.Headline}{q.HeadlineLabel}" + (q.Hint.Length > 0 ? $" ({q.Hint})" : ""))) + $" → {outPath}");
+        }
+        catch (Exception ex) { Console.WriteLine("quota-test error: " + ex); }
+    }
+
+    private static void RunUsageTest(string[] args)
+    {
+        string outPath = args.SkipWhile(a => a != "--out").Skip(1).FirstOrDefault()
+            ?? Path.Combine(Path.GetTempPath(), "clearlens-usage.json");
+        try
+        {
+            var snap = AiUsageService.Load();
+            var now = DateTime.Now;
+            var today = now.Date;
+            var week = AiUsageMath.WeekStart(now);
+            var wbToday = AiUsageMath.WorkBuddySum(snap.WorkBuddySessions, today);
+            var wbWeek = AiUsageMath.WorkBuddySum(snap.WorkBuddySessions, week);
+            var wbAll = AiUsageMath.WorkBuddySum(snap.WorkBuddySessions);
+            var dsToday = AiUsageMath.DeepSeekSum(snap.DeepSeekSessions, today);
+            var dsWeek = AiUsageMath.DeepSeekSum(snap.DeepSeekSessions, week);
+            var dsAll = AiUsageMath.DeepSeekSum(snap.DeepSeekSessions);
+            var payload = new
+            {
+                scannedAt = snap.ScannedAt.ToString("yyyy-MM-dd HH:mm:ss"),
+                workBuddy = new
+                {
+                    error = snap.WorkBuddyError,
+                    sessions = snap.WorkBuddySessions.Count,
+                    today = wbToday,
+                    week = wbWeek,
+                    total = wbAll,
+                    balanceRemaining = snap.WorkBuddyBalanceRemaining,
+                    balanceTotal = snap.WorkBuddyBalanceTotal,
+                    balanceUpdated = snap.WorkBuddyBalanceUpdated,
+                    top = snap.WorkBuddySessions.Take(5).Select(s => new { s.Title, when = s.TimeText, s.Turns, s.Credits }),
+                },
+                deepSeek = new
+                {
+                    error = snap.DeepSeekError,
+                    sessions = snap.DeepSeekSessions.Count,
+                    todayTokens = dsToday.Total,
+                    weekTokens = dsWeek.Total,
+                    totalTokens = dsAll.Total,
+                    inputTokens = dsAll.Input,
+                    outputTokens = dsAll.Output,
+                    cacheTokens = dsAll.CacheRead,
+                    estimatedUsd = dsAll.Cost,
+                    balanceCny = snap.DeepSeekBalanceCny,
+                    balanceAt = snap.DeepSeekBalanceAt?.ToString("yyyy-MM-dd HH:mm:ss"),
+                    priceModel = snap.DeepSeekPriceModel,
+                    top = snap.DeepSeekSessions.Take(5).Select(s => new { s.Title, when = s.TimeText, s.Model, s.Turns, tokens = s.TotalTokens, s.InputTokens, s.OutputTokens, s.CacheReadTokens, s.EstimatedCostUsd }),
+                },
+                doubao = new
+                {
+                    error = snap.DoubaoError,
+                    entries = snap.DoubaoEntries.Count,
+                    today = AiUsageMath.DoubaoSum(snap.DoubaoEntries, today),
+                    week = AiUsageMath.DoubaoSum(snap.DoubaoEntries, week),
+                    total = AiUsageMath.DoubaoSum(snap.DoubaoEntries),
+                    note = "豆包无公开个人额度 API，本地无单任务消耗记录；此平台为手动记账。",
+                },
+            };
+            File.WriteAllText(outPath, JsonSerializer.Serialize(payload, new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            }));
+            Console.WriteLine($"usage-test: WB {snap.WorkBuddySessions.Count} sessions / {wbAll} credits; DS {snap.DeepSeekSessions.Count} sessions / {dsAll.Total} tokens / ${dsAll.Cost}; balance CNY {snap.DeepSeekBalanceCny} → {outPath}");
+        }
+        catch (Exception ex) { Console.WriteLine("usage-test error: " + ex.Message); }
+    }
+
+    private static void RunLayoutTest(string[] args)
+    {
+        string outPath = args.SkipWhile(a => a != "--out").Skip(1).FirstOrDefault()
+            ?? Path.Combine(Path.GetTempPath(), "clearlens-layout.json");
+        try
+        {
+            var r = DesktopLayoutService.ReadIcons();
+            var payload = new
+            {
+                success = r.Success,
+                error = r.Error,
+                screenWidth = r.ScreenWidth,
+                screenHeight = r.ScreenHeight,
+                count = r.Icons.Count,
+                icons = r.Icons.Take(20).Select(i => new { i.Name, i.X, i.Y }),
+            };
+            File.WriteAllText(outPath, JsonSerializer.Serialize(payload, new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            }));
+            Console.WriteLine($"layout-test: success={r.Success} {r.Icons.Count} icons {r.ScreenWidth}x{r.ScreenHeight} {r.Error} → {outPath}");
+        }
+        catch (Exception ex) { Console.WriteLine("layout-test error: " + ex.Message); }
+    }
+
+    private static void RunLayoutRoundtripTest(string[] args)
+    {
+        string outPath = args.SkipWhile(a => a != "--out").Skip(1).FirstOrDefault()
+            ?? Path.Combine(Path.GetTempPath(), "clearlens-layout-roundtrip.json");
+        try
+        {
+            var before = DesktopLayoutService.ReadIcons();
+            if (!before.Success) { Console.WriteLine("layout-roundtrip read failed: " + before.Error); return; }
+            var layout = new DesktopLayout { Name = "roundtrip", ScreenWidth = before.ScreenWidth, ScreenHeight = before.ScreenHeight, Icons = before.Icons };
+            var res = DesktopLayoutService.Restore(layout);
+            var after = DesktopLayoutService.ReadIcons();
+            bool same = after.Success && DesktopLayoutService.SamePositions(before.Icons, after.Icons, 0);
+            var payload = new { before = before.Icons.Count, matched = res.Matched, verified = res.Verified, restoreSuccess = res.Success, afterSame = same, message = res.Message };
+            File.WriteAllText(outPath, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+            Console.WriteLine($"layout-roundtrip: before={before.Icons.Count} matched={res.Matched} verified={res.Verified} same={same} success={res.Success} → {outPath}");
+        }
+        catch (Exception ex) { Console.WriteLine("layout-roundtrip error: " + ex.Message); }
+    }
+
+    /// <summary>以管理员身份重启自身后执行的修复入口：--fix-arp "登记路径" "实际版本" "主程序" "安装目录" [--out 结果.json]</summary>
+    private static void RunFixArp(string[] args)
+    {
+        int i = Array.IndexOf(args, "--fix-arp");
+        string At(int k) => i >= 0 && i + k < args.Length ? args[i + k] : "";
+        string outPath = args.SkipWhile(a => a != "--out").Skip(1).FirstOrDefault()
+                         ?? Path.Combine(Path.GetTempPath(), "Maxxing_fixarp.json");
+        var res = ArpRepairService.RepairCore(At(1), At(2), At(3), At(4));
+        try
+        {
+            File.WriteAllText(outPath, JsonSerializer.Serialize(res, new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            }));
+        }
+        catch { }
+    }
+
+    private static async Task RunOccupancyTestAsync(string[] args)
+    {
+        string outPath = args.SkipWhile(a => a != "--out").Skip(1).FirstOrDefault()
+                         ?? Path.Combine(Path.GetTempPath(), "ClearLens_occupancy.json");
+        string target = args.SkipWhile(a => a != "--target").Skip(1).FirstOrDefault() ?? "";
+        try
+        {
+            var diag = await OccupancyService.DiagnoseAsync(target);
+            var dto = new
+            {
+                scanTime = diag.ScanTime.ToString("yyyy-MM-dd HH:mm:ss"),
+                isAdmin = diag.IsAdmin,
+                notice = diag.Notice,
+                rmNote = diag.RmNote,
+                target = new
+                {
+                    query = diag.Target.Query,
+                    kind = diag.Target.Kind.ToString(),
+                    displayName = diag.Target.DisplayName,
+                    displayPath = diag.Target.DisplayPath,
+                    isReady = diag.Target.IsReady,
+                    error = diag.Target.Error,
+                    files = diag.Target.Files
+                },
+                occupiers = diag.Occupiers.Select(o => new
+                {
+                    key = o.Key,
+                    pid = o.Pid,
+                    name = o.Name,
+                    kind = o.Kind.ToString(),
+                    kindLabel = o.KindLabel,
+                    serviceName = o.ServiceName,
+                    exePath = o.ExePath,
+                    risk = o.Risk.ToString(),
+                    riskLabel = o.RiskLabel,
+                    canSelect = o.CanSelect,
+                    isSelected = o.IsSelected,
+                    sourceLabel = o.SourceLabel,
+                    reason = o.Reason,
+                    metaLine = o.MetaLine,
+                    evidence = o.Evidence
+                }).ToList()
+            };
+            File.WriteAllText(outPath, JsonSerializer.Serialize(dto, new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            }));
+        }
+        catch (Exception ex)
+        {
+            try { File.WriteAllText(outPath, JsonSerializer.Serialize(new { error = ex.ToString() }, new JsonSerializerOptions { WriteIndented = true })); } catch { }
+        }
+    }
+
+    private static async Task RunSelfTestAsync(string[] args)
+    {
+        string outPath = args.SkipWhile(a => a != "--out").Skip(1).FirstOrDefault()
+                         ?? Path.Combine(Path.GetTempPath(), "ClearLens_selftest.json");
+        bool noDeep = args.Contains("--no-deep");
+        try
+        {
+            var outcome = await ScanService.ScanAsync(_ => { }, !noDeep);
+            var dto = new
+            {
+                scanTime = outcome.ScanTime.ToString("yyyy-MM-dd HH:mm:ss"),
+                wingetVersion = outcome.WingetVersion,
+                installedCount = outcome.InstalledCount,
+                wingetMatchedCount = outcome.WingetMatchedCount,
+                verified = outcome.VerifiedCount,
+                uncertain = outcome.UncertainCount,
+                intercepted = outcome.InterceptedCount,
+                portableCount = outcome.PortableCount,
+                skippedForPortable = outcome.SkippedForPortable,
+                deepCheck = outcome.DeepCheck,
+                notices = outcome.Notices,
+                portables = outcome.Portables.Select(p => new
+                {
+                    name = p.Name,
+                    version = p.Version,
+                    publisher = p.Publisher,
+                    productName = p.ProductName,
+                    exePath = p.ExePath,
+                    dirPath = p.DirPath,
+                    dirSize = p.DirSizeText,
+                    source = p.SourceLabel,
+                    evidence = p.Evidence,
+                }).ToList(),
+                items = outcome.Items.Select(i => new
+                {
+                    status = i.Status.ToString(),
+                    name = i.Name,
+                    id = i.Id,
+                    installed = i.InstalledVersion,
+                    installedSource = i.InstalledSource,
+                    installDir = i.InstallDir,
+                    locationMethod = i.LocationMethod,
+                    available = i.AvailableVersion,
+                    source = i.Source,
+                    reason = i.StatusReason,
+                    needsRepair = i.NeedsRepair,
+                    detectedFrom = i.DetectedFrom,
+                    registryVersion = i.RegistryVersion,
+                    registryPath = i.RegistryPath,
+                    fileVersion = i.FileVersion,
+                    filePath = i.FilePath,
+                    versionFacts = i.VersionFacts,
+                    manifestVersion = i.ManifestVersion,
+                    manifestDate = i.ManifestDate,
+                    publisher = i.Publisher,
+                    iconPath = i.IconPath,
+                    evidence = i.Evidence,
+                }).ToList(),
+            };
+            var json = JsonSerializer.Serialize(dto, new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            });
+            File.WriteAllText(outPath, json);
+        }
+        catch (Exception ex)
+        {
+            try { File.WriteAllText(outPath + ".error.txt", ex.ToString()); } catch { }
+        }
+    }
+}

@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>ClearLens</RootNamespace>
+    <AssemblyName>Maxxing</AssemblyName>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>3.0.0</Version>
+    <FileVersion>3.0.0.0</FileVersion>
+    <Product>Maxxing</Product>
+    <AssemblyTitle>Maxxing</AssemblyTitle>
+    <Description>Windows 软件更新核验、绿色版识别与桌面工具</Description>
+    <Company>Maxxing</Company>
+    <Copyright>© 2026 Maxxing</Copyright>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <Edition Condition="'$(Edition)' == ''">Normal</Edition>
+    <DefineConstants Condition="'$(Edition)' == 'Dev'">$(DefineConstants);DEV_EDITION</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\app.png" />
+    <Resource Include="Assets\Quota\*.png" />
+  </ItemGroup>
+
+</Project>
+
+

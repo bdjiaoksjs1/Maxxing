@@ -1,0 +1,277 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using ClearLens.Services;
+
+namespace ClearLens.Dialogs;
+
+public enum ProviderConfigAction
+{
+    None,
+    Saved,
+    Cleared,
+}
+
+/// <summary>点击 AI 额度平台后弹出的配置窗口：填写 API Key / 令牌 / 数据目录，或把平台标记为已配置。</summary>
+public sealed class ProviderConfigDialog : Window
+{
+    private static readonly FontFamily UiFont = new("Microsoft YaHei UI, Segoe UI Variable Text, Segoe UI");
+    private static readonly FontFamily IconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+
+    private readonly ProviderConfigGuide _guide;
+    private TextBox? _txtKey;
+    private TextBox? _txtExtra;
+    private TextBlock? _txtError;
+
+    public ProviderConfigAction Action { get; private set; } = ProviderConfigAction.None;
+    public ProviderConfig? SavedConfig { get; private set; }
+
+    public ProviderConfigDialog(Window owner, ProviderConfigGuide guide)
+    {
+        _guide = guide;
+        var existing = AiQuotaConfig.Get(guide.Id);
+
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ShowInTaskbar = false;
+        ResizeMode = ResizeMode.NoResize;
+        SizeToContent = SizeToContent.Height;
+        Width = 560;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Owner = owner;
+        FontFamily = UiFont;
+        Opacity = 0;
+        SnapsToDevicePixels = true;
+        UseLayoutRounding = true;
+
+        var shell = new Border
+        {
+            CornerRadius = new CornerRadius(22),
+            Background = new SolidColorBrush(Color.FromArgb(0xFC, 0xFB, 0xFD, 0xFF)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0x2F, 0x6B, 0xFF)),
+            BorderThickness = new Thickness(1),
+            Effect = new DropShadowEffect
+            {
+                BlurRadius = 36, ShadowDepth = 8, Direction = 270, Opacity = 0.20,
+                Color = Color.FromRgb(0x12, 0x25, 0x48),
+            },
+        };
+        var slide = new TranslateTransform(0, 10);
+        shell.RenderTransform = slide;
+
+        var body = new StackPanel { Margin = new Thickness(26, 22, 26, 22) };
+        shell.Child = body;
+
+        // 标题栏
+        var head = new Grid();
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ButtonState == MouseButtonState.Pressed) { try { DragMove(); } catch { } }
+        };
+
+        var iconBox = new Border
+        {
+            Width = 42, Height = 42, CornerRadius = new CornerRadius(13),
+            Background = new SolidColorBrush(Color.FromRgb(0xEE, 0xF3, 0xFF)),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = ProviderLogos.Create(guide.Id, 28) ?? new TextBlock
+            {
+                Text = "AI", FontSize = 14, FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x2F, 0x6B, 0xFF)),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+        Grid.SetColumn(iconBox, 0);
+        head.Children.Add(iconBox);
+
+        var titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 10, 0) };
+        titleStack.Children.Add(new TextBlock
+        {
+            Text = "配置 " + guide.Name, FontSize = 18, FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x17, 0x21, 0x3A)),
+        });
+        titleStack.Children.Add(new TextBlock
+        {
+            Text = "凭据只保存在本机，不会上传或随安装包分发", FontSize = 11.5,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x8A, 0x97, 0xAD)), Margin = new Thickness(0, 3, 0, 0),
+        });
+        Grid.SetColumn(titleStack, 1);
+        head.Children.Add(titleStack);
+
+        var btnClose = new Button
+        {
+            Content = "\uE711", FontFamily = IconFont, FontSize = 12, Width = 30, Height = 30,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = new SolidColorBrush(Color.FromRgb(0x6F, 0x7E, 0x99)),
+            Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Top, ToolTip = "关闭",
+        };
+        btnClose.Click += (_, _) => { Action = ProviderConfigAction.None; Close(); };
+        Grid.SetColumn(btnClose, 2);
+        head.Children.Add(btnClose);
+        body.Children.Add(head);
+
+        // 说明
+        if (guide.Guide.Length > 0)
+        {
+            body.Children.Add(new Border
+            {
+                Margin = new Thickness(0, 16, 0, 0), CornerRadius = new CornerRadius(12),
+                Background = new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xFD)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0xDC, 0xE6, 0xF8)), BorderThickness = new Thickness(1),
+                Padding = new Thickness(13, 10, 13, 10),
+                Child = new TextBlock
+                {
+                    Text = guide.Guide, FontSize = 13, Foreground = new SolidColorBrush(Color.FromRgb(0x45, 0x55, 0x7A)),
+                    TextWrapping = TextWrapping.Wrap, LineHeight = 20,
+                },
+            });
+        }
+
+        // 字段
+        var fields = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
+        if (guide.ShowKey)
+        {
+            _txtKey = AddField(fields, guide.KeyLabel, guide.KeyPlaceholder, existing?.ApiKey ?? "", passwordLike: guide.Kind is "token" or "apikey" or "ark");
+        }
+        if (guide.ShowExtra)
+        {
+            _txtExtra = AddField(fields, guide.ExtraLabel, guide.ExtraPlaceholder, existing?.Extra ?? "", passwordLike: false);
+            if (guide.IsLocalData) AddBrowseFolderButton(fields, _txtExtra);
+        }
+        body.Children.Add(fields);
+
+        if (guide.ConsoleUrl.Length > 0)
+        {
+            var btnConsole = new Button
+            {
+                Content = guide.ConsoleLabel + "  ↗", HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 10, 0, 0), Padding = new Thickness(12, 6, 12, 6), FontSize = 12.5,
+            };
+            if (Application.Current?.TryFindResource("SmallGhostButton") is Style ghost) btnConsole.Style = ghost;
+            btnConsole.Click += (_, _) =>
+            {
+                try { Process.Start(new ProcessStartInfo(guide.ConsoleUrl) { UseShellExecute = true }); } catch { }
+            };
+            body.Children.Add(btnConsole);
+        }
+
+        _txtError = new TextBlock
+        {
+            Foreground = new SolidColorBrush(Color.FromRgb(0xC9, 0x3B, 0x48)), FontSize = 12.5,
+            Margin = new Thickness(2, 10, 0, 0), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed,
+        };
+        body.Children.Add(_txtError);
+
+        // 底部按钮
+        var footer = new Grid { Margin = new Thickness(0, 18, 0, 0) };
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var btnClear = new Button { Content = "清除配置", Padding = new Thickness(14, 8, 14, 8), Margin = new Thickness(0, 0, 0, 0) };
+        if (Application.Current?.TryFindResource("SmallGhostButton") is Style ghost2) btnClear.Style = ghost2;
+        btnClear.Visibility = existing != null ? Visibility.Visible : Visibility.Collapsed;
+        btnClear.Click += (_, _) =>
+        {
+            AiQuotaConfig.Remove(guide.Id);
+            Action = ProviderConfigAction.Cleared;
+            Close();
+        };
+        Grid.SetColumn(btnClear, 0);
+        footer.Children.Add(btnClear);
+
+        var btnCancel = new Button { Content = "取消", Padding = new Thickness(16, 8, 16, 8), IsCancel = true };
+        if (Application.Current?.TryFindResource("SmallGhostButton") is Style ghost3) btnCancel.Style = ghost3;
+        btnCancel.Click += (_, _) => { Action = ProviderConfigAction.None; Close(); };
+        Grid.SetColumn(btnCancel, 2);
+        footer.Children.Add(btnCancel);
+
+        var btnSave = new Button { Content = "保存并刷新", Padding = new Thickness(18, 8, 18, 8), Margin = new Thickness(10, 0, 0, 0), IsDefault = true };
+        if (Application.Current?.TryFindResource("PrimaryButton") is Style primary) btnSave.Style = primary;
+        btnSave.Click += (_, _) => Save();
+        Grid.SetColumn(btnSave, 3);
+        footer.Children.Add(btnSave);
+        body.Children.Add(footer);
+
+        Content = shell;
+        Loaded += (_, _) =>
+        {
+            BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
+            slide.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(180)));
+            if (_txtKey != null) Keyboard.Focus(_txtKey);
+            else if (_txtExtra != null) Keyboard.Focus(_txtExtra);
+        };
+    }
+
+    private static TextBox AddField(StackPanel parent, string label, string placeholder, string value, bool passwordLike)
+    {
+        parent.Children.Add(new TextBlock
+        {
+            Text = label, FontSize = 12.5, FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x3F, 0x4E, 0x6B)), Margin = new Thickness(2, 0, 0, 6),
+        });
+        var tb = new TextBox
+        {
+            Text = value, FontSize = 14, Padding = new Thickness(11, 9, 11, 9), Height = 40,
+            Background = Brushes.White, Foreground = new SolidColorBrush(Color.FromRgb(0x17, 0x21, 0x3A)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0xC9, 0xD5, 0xEA)), BorderThickness = new Thickness(1),
+            VerticalContentAlignment = VerticalAlignment.Center, MaxLength = 2048,
+            ToolTip = placeholder,
+        };
+        if (passwordLike) tb.FontFamily = new FontFamily("Consolas, Cascadia Mono, Microsoft YaHei UI");
+        parent.Children.Add(tb);
+        return tb;
+    }
+
+    private static void AddBrowseFolderButton(StackPanel parent, TextBox target)
+    {
+        var btn = new Button { Content = "选择文件夹…", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 7, 0, 0), Padding = new Thickness(11, 5, 11, 5), FontSize = 12 };
+        if (Application.Current?.TryFindResource("SmallGhostButton") is Style ghost) btn.Style = ghost;
+        btn.Click += (_, _) =>
+        {
+            try
+            {
+                var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "选择数据目录", Multiselect = false };
+                if (dlg.ShowDialog() == true) target.Text = dlg.FolderName;
+            }
+            catch { }
+        };
+        parent.Children.Add(btn);
+    }
+
+    private void Save()
+    {
+        string key = (_txtKey?.Text ?? "").Trim();
+        string extra = (_txtExtra?.Text ?? "").Trim();
+        bool empty = key.Length == 0 && extra.Length == 0;
+        if (empty && _guide.Kind is not ("presence" or "local_data"))
+        {
+            AiQuotaConfig.Remove(_guide.Id);
+            Action = ProviderConfigAction.Cleared;
+            SavedConfig = null;
+            Close();
+            return;
+        }
+        if (_guide.Kind is "apikey" or "ark" && key.Length == 0)
+        {
+            if (_txtError != null)
+            {
+                _txtError.Text = "请填写 API Key，或点击左下角清除已保存的配置。";
+                _txtError.Visibility = Visibility.Visible;
+            }
+            return;
+        }
+        var cfg = new ProviderConfig { Id = _guide.Id, ApiKey = key, Extra = extra };
+        AiQuotaConfig.Save(cfg);
+        SavedConfig = cfg;
+        Action = ProviderConfigAction.Saved;
+        Close();
+    }
+}

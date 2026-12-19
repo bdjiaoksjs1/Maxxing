@@ -1,0 +1,348 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+
+namespace ClearLens.Services;
+
+public sealed class UsageEntry
+{
+    public string Name { get; set; } = "";
+    public string Path { get; set; } = "";
+    public double Seconds { get; set; }
+}
+
+public sealed class DayUsage
+{
+    public Dictionary<string, UsageEntry> Apps { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>当天每小时累计秒数，用于“每小时活跃”热力条。</summary>
+    public double[] Hours { get; set; } = new double[24];
+}
+
+public sealed class UsageAggregate
+{
+    public string Exe { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Path { get; set; } = "";
+    public double Seconds { get; set; }
+    public string Category { get; set; } = "其他";
+    public string TimeText => UsageTimeService.FormatDuration(Seconds);
+}
+
+/// <summary>
+/// 前台窗口计时：只有窗口在前台才累加，键鼠空闲超过阈值就暂停，避免把挂着不管的时间算进去。
+/// 数据按天存在 usage-time.json，一天一条，关闭软件后仍然保留。
+/// </summary>
+public static class UsageTimeService
+{
+    private static readonly object Gate = new();
+    private static Dictionary<string, DayUsage> _days = new(StringComparer.Ordinal);
+    private static readonly Dictionary<uint, string> ProcCache = new();
+    private static bool _loaded;
+    private static bool _dirty;
+    private static DateTime _lastSave = DateTime.MinValue;
+    private static DateTime _lastTick = DateTime.MinValue;
+    private static string _lastDate = "";
+
+    public static bool Enabled { get; set; } = true;
+    public static int IdleSeconds { get; set; } = 120;
+
+    public static string FilePath => System.IO.Path.Combine(Storage.DataDir, "usage-time.json");
+    public static string CurrentApp { get; private set; } = "";
+    public static bool IsIdle { get; private set; }
+
+    private static readonly JsonSerializerOptions JsonOpt = new()
+    {
+        WriteIndented = false,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    public static void Load()
+    {
+        lock (Gate)
+        {
+            if (_loaded) return;
+            _loaded = true;
+            try
+            {
+                if (File.Exists(FilePath))
+                {
+                    var raw = JsonSerializer.Deserialize<Dictionary<string, DayUsage>>(File.ReadAllText(FilePath), JsonOpt);
+                    if (raw != null)
+                    {
+                        foreach (var kv in raw)
+                        {
+                            if (kv.Value?.Hours is not { Length: 24 }) kv.Value!.Hours = new double[24];
+                            _days[kv.Key] = kv.Value;
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+    }
+
+    public static void SaveIfDue(bool force = false)
+    {
+        lock (Gate)
+        {
+            if (!_dirty) return;
+            if (!force && (DateTime.UtcNow - _lastSave).TotalSeconds < 20) return;
+            _lastSave = DateTime.UtcNow;
+            _dirty = false;
+            try
+            {
+                Directory.CreateDirectory(Storage.DataDir);
+                // 只留最近 180 天，避免文件无限增长。
+                var cutoff = DateTime.Today.AddDays(-180).ToString("yyyy-MM-dd");
+                foreach (var key in _days.Keys.Where(k => string.CompareOrdinal(k, cutoff) < 0).ToList()) _days.Remove(key);
+                File.WriteAllText(FilePath, JsonSerializer.Serialize(_days, JsonOpt), Encoding.UTF8);
+            }
+            catch { }
+        }
+    }
+
+    /// <summary>每秒调用一次。返回当前前台应用名（空闲时为空）。</summary>
+    public static string Tick()
+    {
+        var now = DateTime.Now;
+        var elapsed = _lastTick == DateTime.MinValue ? 0 : (now - _lastTick).TotalSeconds;
+        _lastTick = now;
+        if (elapsed <= 0 || elapsed > 15) elapsed = 1; // 睡眠唤醒、断点调试后不补记
+
+        if (!Enabled) { CurrentApp = ""; return ""; }
+        Load();
+
+        var (exe, name, path) = ForegroundApp();
+        bool idle = IdleMilliseconds() >= IdleSeconds * 1000;
+        IsIdle = idle;
+        if (idle || exe.Length == 0)
+        {
+            CurrentApp = "";
+            return "";
+        }
+        CurrentApp = name;
+
+        string dayKey = now.ToString("yyyy-MM-dd");
+        if (dayKey != _lastDate) _lastDate = dayKey;
+        lock (Gate)
+        {
+            if (!_days.TryGetValue(dayKey, out var day))
+            {
+                day = new DayUsage();
+                _days[dayKey] = day;
+            }
+            if (!day.Apps.TryGetValue(exe, out var entry))
+            {
+                entry = new UsageEntry { Name = name, Path = path };
+                day.Apps[exe] = entry;
+            }
+            entry.Seconds += elapsed;
+            if (!string.IsNullOrEmpty(name)) entry.Name = name;
+            if (entry.Path.Length == 0) entry.Path = path;
+            day.Hours[now.Hour] += elapsed;
+            _dirty = true;
+        }
+        return name;
+    }
+
+    public static List<UsageAggregate> Aggregate(DateTime fromDate, DateTime toDate)
+    {
+        Load();
+        var map = new Dictionary<string, UsageAggregate>(StringComparer.OrdinalIgnoreCase);
+        lock (Gate)
+        {
+            for (var d = fromDate.Date; d <= toDate.Date; d = d.AddDays(1))
+            {
+                if (!_days.TryGetValue(d.ToString("yyyy-MM-dd"), out var day)) continue;
+                foreach (var kv in day.Apps)
+                {
+                    if (!map.TryGetValue(kv.Key, out var agg))
+                    {
+                        agg = new UsageAggregate
+                        {
+                            Exe = kv.Key,
+                            Name = kv.Value.Name,
+                            Path = kv.Value.Path,
+                            Category = UsageCategory.Of(kv.Key, kv.Value.Name),
+                        };
+                        map[kv.Key] = agg;
+                    }
+                    agg.Seconds += kv.Value.Seconds;
+                }
+            }
+        }
+        return map.Values.OrderByDescending(a => a.Seconds).ToList();
+    }
+
+    public static double TotalSeconds(DateTime fromDate, DateTime toDate)
+        => Aggregate(fromDate, toDate).Sum(a => a.Seconds);
+
+    public static double[] HourTotals(DateTime date)
+    {
+        Load();
+        lock (Gate)
+            return _days.TryGetValue(date.ToString("yyyy-MM-dd"), out var day) ? (double[])day.Hours.Clone() : new double[24];
+    }
+
+    public static List<(DateTime Date, double Seconds)> DailySeries(DateTime fromDate, DateTime toDate)
+    {
+        Load();
+        var list = new List<(DateTime, double)>();
+        lock (Gate)
+        {
+            for (var d = fromDate.Date; d <= toDate.Date; d = d.AddDays(1))
+                list.Add((d, _days.TryGetValue(d.ToString("yyyy-MM-dd"), out var day) ? day.Apps.Values.Sum(a => a.Seconds) : 0));
+        }
+        return list;
+    }
+
+    /// <summary>记录了多少天，以及最早一天。</summary>
+    public static (int Days, DateTime? First) Coverage()
+    {
+        Load();
+        lock (Gate)
+        {
+            if (_days.Count == 0) return (0, null);
+            var first = _days.Keys.OrderBy(k => k, StringComparer.Ordinal).First();
+            return (_days.Count, DateTime.TryParse(first, out var d) ? d : null);
+        }
+    }
+
+    public static void ClearAll()
+    {
+        lock (Gate)
+        {
+            _days.Clear();
+            _dirty = true;
+            SaveIfDue(force: true);
+        }
+    }
+
+    public static string ExportCsv(string targetPath)
+    {
+        Load();
+        var sb = new StringBuilder();
+        sb.AppendLine("日期,应用,进程,分类,时长秒,时长");
+        lock (Gate)
+        {
+            foreach (var dayKey in _days.Keys.OrderBy(k => k, StringComparer.Ordinal))
+            {
+                foreach (var kv in _days[dayKey].Apps.OrderByDescending(a => a.Value.Seconds))
+                {
+                    sb.AppendLine(string.Join(',',
+                        dayKey,
+                        Csv(kv.Value.Name),
+                        Csv(kv.Key),
+                        UsageCategory.Of(kv.Key, kv.Value.Name),
+                        kv.Value.Seconds.ToString("0"),
+                        FormatDuration(kv.Value.Seconds)));
+                }
+            }
+        }
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(targetPath)!);
+        File.WriteAllText(targetPath, sb.ToString(), new UTF8Encoding(true));
+        return targetPath;
+    }
+
+    private static string Csv(string s) => s.Contains(',') || s.Contains('"') ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
+
+    public static string FormatDuration(double seconds)
+    {
+        if (seconds < 60) return $"{seconds:0} 秒";
+        if (seconds < 3600) return $"{seconds / 60:0} 分钟";
+        var h = seconds / 3600;
+        return h < 10 ? $"{h:0.0} 小时" : $"{h:0} 小时";
+    }
+
+    // ==================== 前台窗口与空闲 ====================
+
+    private static (string Exe, string Name, string Path) ForegroundApp()
+    {
+        try
+        {
+            IntPtr hwnd = GetForegroundWindow();
+            if (hwnd == IntPtr.Zero) return ("", "", "");
+            GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid == 0) return ("", "", "");
+            if (ProcCache.Count > 400) ProcCache.Clear();
+            if (!ProcCache.TryGetValue(pid, out var exe) || exe.Length == 0)
+            {
+                using var p = Process.GetProcessById((int)pid);
+                exe = p.ProcessName.ToLowerInvariant();
+                if (exe == "maxxing" || exe == "clearlens") return ("", "", "");
+                ProcCache[pid] = exe;
+                string path = "";
+                try { path = p.MainModule?.FileName ?? ""; } catch { }
+                string title = FriendlyName(exe, path);
+                ProcMeta[exe] = (title, path);
+                return (exe, title, path);
+            }
+            // 自身进程不记；缓存命中时也要拦，否则上一轮缓存下来的自己会被算进去。
+            if (exe == "maxxing" || exe == "clearlens") return ("", "", "");
+            var (n, fp) = ProcMeta.TryGetValue(exe, out var m) ? m : (exe, "");
+            return (exe, n, fp);
+        }
+        catch
+        {
+            return ("", "", "");
+        }
+    }
+
+    private static readonly Dictionary<string, (string Name, string Path)> ProcMeta = new(StringComparer.OrdinalIgnoreCase);
+
+    private static string FriendlyName(string exe, string path)
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(path))
+            {
+                var info = FileVersionInfo.GetVersionInfo(path);
+                var desc = info.FileDescription?.Trim();
+                if (!string.IsNullOrEmpty(desc) && desc.Length <= 40) return desc;
+                if (!string.IsNullOrEmpty(info.ProductName) && info.ProductName!.Length <= 40) return info.ProductName!;
+            }
+        }
+        catch { }
+        return exe.Length > 0 ? char.ToUpperInvariant(exe[0]) + exe[1..] : exe;
+    }
+
+    private static uint IdleMilliseconds()
+    {
+        var lii = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+        if (!GetLastInputInfo(ref lii)) return 0;
+        return unchecked((uint)GetTickCount() - lii.dwTime);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+    [DllImport("kernel32.dll")] private static extern uint GetTickCount();
+}
+
+public static class UsageCategory
+{
+    private static readonly (string Category, string[] Keys)[] Rules =
+    {
+        ("开发", new[] { "code", "devenv", "idea", "pycharm", "webstorm", "goland", "clion", "rider", "android studio", "sublime", "notepad++", "vim", "gvim", "terminal", "windowsterminal", "powershell", "pwsh", "cmd", "git", "sourcetree", "postman", "apifox", "docker", "unity", "unreal", "visualstudio", "ssms", "navicat", "dbeaver", "xshell", "putty", "winscp", "hBuilderx", "cursor", "trae", "windsurf", "antigravity", "jupyter" }),
+        ("设计", new[] { "photoshop", "illustrator", "figma", "sketch", "xd", "coreldraw", "aftereffects", "premiere", "vegas", "davinci", "blender", "3dsmax", "maya", "c4d", "cinema", "jianying", "capcut", "剪映", "canva", "procreate", "krita", "inkscape", "gimp", "affinity" }),
+        ("浏览", new[] { "chrome", "msedge", "edge", "firefox", "brave", "opera", "vivaldi", "360se", "360chrome", "qqbrowser", "sogouexplorer", "iexplore", "arc", "zen" }),
+        ("办公", new[] { "winword", "excel", "powerpnt", "onenote", "outlook", "wps", "et", "wpp", "acrobat", "acrord32", "foxitreader", "notion", "obsidian", "typora", "word", "excel", "powerpoint", "xmind", "mindmaster", "processon", "dingtalk", "feishu", "lark", "wework", "doubao", "chatgpt", "claude", "copilot", "workbuddy", "kimi", "tongyi", "ernie" }),
+        ("通讯", new[] { "wechat", "weixin", "qq", "tim", "telegram", "discord", "slack", "teams", "zoom", "tencentmeeting", "wemeet", "skype", "whatsapp", "line" }),
+        ("娱乐", new[] { "steam", "epicgameslauncher", "battle.net", "wegame", "riotclient", "leagueclient", "genshinimpact", "yuanshen", "starrail", "bilibili", "哔哩哔哩", "iqiyi", "youku", "tencentvideo", "cloudmusic", "qqmusic", "spotify", "potplayer", "vlc", "mpc-hc", "netflix", "douyin", "抖音", "kugou", "foobar" }),
+        ("系统", new[] { "explorer", "taskmgr", "control", "systemsettings", "settings", "regedit", "mmc", "dwm", "searchhost", "shellexperiencehost", "startmenuexperiencehost", "applicationframehost", "lockapp", "backgroundtaskhost", "runtimebroker", "smartscreen", "securityhealthsystray", "powershell_ise" }),
+    };
+
+    public static string Of(string exe, string name)
+    {
+        var hay = (exe + " " + name).ToLowerInvariant();
+        foreach (var (category, keys) in Rules)
+            foreach (var key in keys)
+                if (hay.Contains(key, StringComparison.OrdinalIgnoreCase)) return category;
+        return "其他";
+    }
+}
