@@ -17,13 +17,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
       - name: Cancel stale sync run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/50460561980/cancel" \
-            -o /dev/null -w "cancel stale run HTTP %{http_code}\n" || true
+          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/50460561980/cancel" -o /dev/null -w "cancel stale run HTTP %{http_code}\n" || true
+
       - name: Patch README and add release-signing workflow
         shell: python3
         run: |
@@ -31,42 +31,48 @@ jobs:
           p = pathlib.Path('README.md')
           s = p.read_text(encoding='utf-8')
 
-          old_table = r'''| 版本 | 发布位置 | 初始状态 | 数据目录 |
-| --- | --- | --- | --- |
-| **开发版** | Releases 里的 `Maxxing-Dev.exe`，给所有用户下载 | 全新空白状态：不读取、不迁移任何旧数据；AI 额度平台全部未配置，需要自己登录或填写凭据 | `%LOCALAPPDATA%\MaxxingDev` |
-| **正常版** | 作者本机自用，不对外发布 | 保留本机已有数据，自动读取本机的 WorkBuddy / DeepSeek Harness 数据并迁移旧版历史 | `%LOCALAPPDATA%\Maxxing` |'''
-          new_table = r'''| 版本 | 发布位置 | 初始状态 | 数据目录 |
-| --- | --- | --- | --- |
-| **稳定版 / 正常版** | GitHub Releases 的 `Maxxing.exe`（公开） | 保留本机已有数据，自动读取本机已有的 AI 平台数据并迁移旧版历史 | `%LOCALAPPDATA%\Maxxing` |
-| **开发版** | 仅作者本机自测（红色图标），不上传 GitHub | 全新空白状态：不读取、不迁移任何旧数据；AI 额度平台全部未配置，需要自己登录或填写凭据 | `%LOCALAPPDATA%\MaxxingDev` |'''
+          old_table = "\n".join([
+              r"| 版本 | 发布位置 | 初始状态 | 数据目录 |",
+              r"| --- | --- | --- | --- |",
+              r"| **开发版** | Releases 里的 `Maxxing-Dev.exe`，给所有用户下载 | 全新空白状态：不读取、不迁移任何旧数据；AI 额度平台全部未配置，需要自己登录或填写凭据 | `%LOCALAPPDATA%\MaxxingDev` |",
+              r"| **正常版** | 作者本机自用，不对外发布 | 保留本机已有数据，自动读取本机的 WorkBuddy / DeepSeek Harness 数据并迁移旧版历史 | `%LOCALAPPDATA%\Maxxing` |",
+          ])
+          new_table = "\n".join([
+              r"| 版本 | 发布位置 | 初始状态 | 数据目录 |",
+              r"| --- | --- | --- | --- |",
+              r"| **稳定版 / 正常版** | GitHub Releases 的 `Maxxing.exe`（公开） | 保留本机已有数据，自动读取本机已有的 AI 平台数据并迁移旧版历史 | `%LOCALAPPDATA%\Maxxing` |",
+              r"| **开发版** | 仅作者本机自测（红色图标），不上传 GitHub | 全新空白状态：不读取、不迁移任何旧数据；AI 额度平台全部未配置，需要自己登录或填写凭据 | `%LOCALAPPDATA%\MaxxingDev` |",
+          ])
           if old_table not in s:
               raise SystemExit('old table block not found')
           s = s.replace(old_table, new_table, 1)
 
-          old_step = '5. 点右上角 × 只是最小化到托盘；要完全退出，请右键托盘图标选「退出 Maxxing」。程序没有购买代码签名证书，第一次下载运行时 Windows 可能弹出 SmartScreen 蓝色提示，点「更多信息 → 仍要运行」即可。'
-          new_step = '5. 点右上角 × 只是最小化到托盘；要完全退出，请右键托盘图标选「退出 Maxxing」。项目已申请 SignPath Foundation 的免费开源代码签名（见下方 Code signing policy）；在审核通过前，当前版本首次运行仍可能弹出 SmartScreen 蓝色提示，点「更多信息 → 仍要运行」即可。'
+          old_step = "5. 点右上角 × 只是最小化到托盘；要完全退出，请右键托盘图标选「退出 Maxxing」。程序没有购买代码签名证书，第一次下载运行时 Windows 可能弹出 SmartScreen 蓝色提示，点「更多信息 → 仍要运行」即可。"
+          new_step = "5. 点右上角 × 只是最小化到托盘；要完全退出，请右键托盘图标选「退出 Maxxing」。项目已申请 SignPath Foundation 的免费开源代码签名（见下方 Code signing policy）；在审核通过前，当前版本首次运行仍可能弹出 SmartScreen 蓝色提示，点「更多信息 → 仍要运行」即可。"
           if old_step not in s:
               raise SystemExit('old step 5 not found')
           s = s.replace(old_step, new_step, 1)
 
-          policy = '''## Code signing policy
-
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-- Committers and reviewers: [bdjiaoksjs1](https://github.com/bdjiaoksjs1)
-- Approvers: [bdjiaoksjs1](https://github.com/bdjiaoksjs1)
-- Privacy policy: [隐私](#隐私) — 所有数据留在本机，仅在你配置或主动操作时访问公开的 winget 仓库、GitHub Releases 或你配置的 AI 平台官方接口，不上传个人数据。
-
-本项目正在申请 SignPath Foundation 的免费开源代码签名；审核通过后，后续 GitHub Releases 中的 `Maxxing.exe` 将由 SignPath Foundation 证书签名，Windows 显示发布者为 SignPath Foundation。在审核通过之前，已发布的 v3.1.3 尚未签名。
-
-'''
-          if '## Code signing policy' not in s:
-              if '## 源码与构建' not in s:
+          policy = "\n".join([
+              "## Code signing policy",
+              "",
+              "Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).",
+              "",
+              "- Committers and reviewers: [bdjiaoksjs1](https://github.com/bdjiaoksjs1)",
+              "- Approvers: [bdjiaoksjs1](https://github.com/bdjiaoksjs1)",
+              "- Privacy policy: [隐私](#隐私) — 所有数据留在本机，仅在你配置或主动操作时访问公开的 winget 仓库、GitHub Releases 或你配置的 AI 平台官方接口，不上传个人数据。",
+              "",
+              "本项目正在申请 SignPath Foundation 的免费开源代码签名；审核通过后，后续 GitHub Releases 中的 `Maxxing.exe` 将由 SignPath Foundation 证书签名，Windows 显示发布者为 SignPath Foundation。在审核通过之前，已发布的 v3.1.3 尚未签名。",
+              "",
+              "",
+          ])
+          if "## Code signing policy" not in s:
+              if "## 源码与构建" not in s:
                   raise SystemExit('源码与构建 heading not found')
-              s = s.replace('## 源码与构建', policy + '## 源码与构建', 1)
+              s = s.replace("## 源码与构建", policy + "## 源码与构建", 1)
           p.write_text(s, encoding='utf-8')
 
-          wf_b64 = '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'
+          wf_b64 = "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"
           out = pathlib.Path('.github/workflows/release-signing.yml')
           out.parent.mkdir(parents=True, exist_ok=True)
           out.write_bytes(gzip.decompress(base64.b64decode(wf_b64)))
@@ -75,6 +81,7 @@ Free code signing provided by [SignPath.io](https://signpath.io), certificate by
               pathlib.Path(old).unlink(missing_ok=True)
           print('patched README chars=', len(s))
           print('workflow bytes=', out.stat().st_size)
+
       - name: Commit and push
         run: |
           set -euo pipefail
@@ -83,6 +90,7 @@ Free code signing provided by [SignPath.io](https://signpath.io), certificate by
           git add -A
           git commit -m "docs: add Code signing policy and SignPath release workflow"
           git push
+
       - name: Update v3.1.3 release notes
         env:
           GH_TOKEN: ${{ github.token }}
