@@ -1,0 +1,16 @@
+# Build outputs
+**/bin/
+**/obj/
+*_wpftmp.csproj
+dist/
+backups/
+TestResults/
+*.user
+*.suo
+*.cache
+.vs/
+.idea/
+
+# Local test output
+unittest.json
+selftest.json
