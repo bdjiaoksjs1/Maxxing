@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using ClearLens.Models;
 using ClearLens.Services;
@@ -21,15 +22,24 @@ public sealed class AiQuotaCapsuleWindow : Window
     public event Action? RefreshRequested;
     public event Action? HideRequested;
     public event Action? ExitRequested;
+    public event Action? BackgroundToggleRequested;
 
     private readonly StackPanel _panel = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _shell;
+    private readonly SolidColorBrush _opaqueFill = new(Color.FromArgb(232, 26, 31, 46));
+    private readonly SolidColorBrush _opaqueStroke = new(Color.FromArgb(66, 255, 255, 255));
+    private readonly DropShadowEffect _transparentShadow = new()
+    {
+        Color = Colors.Black, BlurRadius = 4, ShadowDepth = 0, Opacity = 0.72, RenderingBias = RenderingBias.Quality,
+    };
     private readonly DispatcherTimer _positionTimer = new() { Interval = TimeSpan.FromSeconds(2) };
-    private readonly ContextMenu _menu;
+    private ContextMenu? _menu;
+    private bool _transparent;
     private List<ProviderQuota> _quotas = new();
 
-    public AiQuotaCapsuleWindow()
+    public AiQuotaCapsuleWindow(bool transparent = true)
     {
+        _transparent = transparent;
         Title = "Maxxing AI 额度胶囊";
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -47,13 +57,12 @@ public sealed class AiQuotaCapsuleWindow : Window
         _shell = new Border
         {
             CornerRadius = new CornerRadius(18),
-            Background = new SolidColorBrush(Color.FromArgb(232, 26, 31, 46)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(66, 255, 255, 255)),
             BorderThickness = new Thickness(1),
             Padding = new Thickness(11, 6, 13, 6),
             Cursor = Cursors.Hand,
             Child = _panel,
         };
+        ApplySurface();
         _shell.MouseLeftButtonUp += (_, _) => OpenRequested?.Invoke();
         _shell.MouseRightButtonUp += (_, e) => { ShowMenu(); e.Handled = true; };
         _shell.ToolTip = new ToolTip
@@ -64,16 +73,6 @@ public sealed class AiQuotaCapsuleWindow : Window
         ToolTipService.SetInitialShowDelay(_shell, 350);
         ToolTipService.SetShowDuration(_shell, 20000);
         Content = _shell;
-
-        _menu = TaskbarCapsuleHost.BuildContextMenu(new (string, string, bool, Action)[]
-        {
-            ("打开 AI 额度", "\uE80F", false, () => OpenRequested?.Invoke()),
-            ("立即刷新额度", "\uE72C", false, () => RefreshRequested?.Invoke()),
-            ("隐藏任务栏胶囊", "\uE7B3", false, () => HideRequested?.Invoke()),
-            ("-", "", false, () => { }),
-            ("退出 Maxxing", "\uE7E8", true, () => ExitRequested?.Invoke()),
-        });
-        _menu.PlacementTarget = _shell;
 
         SourceInitialized += (_, _) =>
         {
@@ -102,11 +101,27 @@ public sealed class AiQuotaCapsuleWindow : Window
         _positionTimer.Tick += (_, _) => { if (IsVisible) TaskbarCapsuleHost.RepositionAll(); };
     }
 
+    private ContextMenu BuildMenu()
+    {
+        var menu = TaskbarCapsuleHost.BuildContextMenu(new (string, string, bool, Action)[]
+        {
+            ("打开 AI 额度", "\uE80F", false, () => OpenRequested?.Invoke()),
+            ("立即刷新额度", "\uE72C", false, () => RefreshRequested?.Invoke()),
+            (_transparent ? "切换为原色底色" : "切换为透明底色", "\uE790", false, () => BackgroundToggleRequested?.Invoke()),
+            ("隐藏任务栏胶囊", "\uE7B3", false, () => HideRequested?.Invoke()),
+            ("-", "", false, () => { }),
+            ("退出 Maxxing", "\uE7E8", true, () => ExitRequested?.Invoke()),
+        });
+        menu.PlacementTarget = _shell;
+        return menu;
+    }
+
     private void ShowMenu()
     {
         try
         {
             Activate();
+            _menu = BuildMenu();
             _menu.PlacementTarget = _shell;
             _menu.Placement = TaskbarCapsuleHost.ShouldOpenMenuUp(this) ? PlacementMode.Top : PlacementMode.Bottom;
             _menu.HorizontalOffset = 0;
@@ -114,6 +129,20 @@ public sealed class AiQuotaCapsuleWindow : Window
             _menu.IsOpen = true;
         }
         catch { }
+    }
+
+    private void ApplySurface()
+    {
+        _shell.Background = _transparent ? Brushes.Transparent : _opaqueFill;
+        _shell.BorderBrush = _transparent ? Brushes.Transparent : _opaqueStroke;
+        _shell.Effect = _transparent ? _transparentShadow : null;
+    }
+
+    public void SetTransparentBackground(bool transparent)
+    {
+        if (_transparent == transparent) return;
+        _transparent = transparent;
+        ApplySurface();
     }
 
     public void UpdateQuotas(List<ProviderQuota> quotas)

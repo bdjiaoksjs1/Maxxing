@@ -12,6 +12,8 @@ public sealed class AppSettings
     public bool PeripheralCapsuleEnabled { get; set; } = true;
     /// <summary>是否在任务栏显示迈新的 AI 额度胶囊。</summary>
     public bool AiQuotaCapsuleEnabled { get; set; } = true;
+    /// <summary>任务栏胶囊是否使用透明底色（默认透明；关闭后恢复原来的深色胶囊底）。</summary>
+    public bool CapsuleTransparentBackground { get; set; } = true;
     /// <summary>外设低电量提醒阈值（%）。</summary>
     public int LowBatteryThreshold { get; set; } = 20;
     /// <summary>单设备低电提醒覆盖：key 为设备 Key；值 -1 = 关闭，5..40 = 自定义阈值；不在表里 = 跟随全局。</summary>

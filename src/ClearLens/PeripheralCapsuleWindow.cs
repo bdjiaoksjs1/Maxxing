@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using ClearLens.Models;
 
@@ -20,16 +21,25 @@ public sealed class PeripheralCapsuleWindow : Window
     public event Action? RefreshRequested;
     public event Action? HideRequested;
     public event Action? ExitRequested;
+    public event Action? BackgroundToggleRequested;
 
     private readonly StackPanel _panel = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _shell;
+    private readonly SolidColorBrush _opaqueFill = new(Color.FromArgb(232, 26, 31, 46));
+    private readonly SolidColorBrush _opaqueStroke = new(Color.FromArgb(66, 255, 255, 255));
+    private readonly DropShadowEffect _transparentShadow = new()
+    {
+        Color = Colors.Black, BlurRadius = 4, ShadowDepth = 0, Opacity = 0.72, RenderingBias = RenderingBias.Quality,
+    };
     private readonly DispatcherTimer _positionTimer = new() { Interval = TimeSpan.FromSeconds(2) };
-    private readonly ContextMenu _menu;
+    private ContextMenu? _menu;
+    private bool _transparent;
     private int _lowThreshold = 20;
     private IReadOnlyList<PeripheralDevice> _devices = Array.Empty<PeripheralDevice>();
 
-    public PeripheralCapsuleWindow()
+    public PeripheralCapsuleWindow(bool transparent = true)
     {
+        _transparent = transparent;
         Title = "Maxxing 外设电量胶囊";
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -44,18 +54,15 @@ public sealed class PeripheralCapsuleWindow : Window
         Left = -10000;
         Top = -10000;
 
-        var fill = new SolidColorBrush(Color.FromArgb(232, 26, 31, 46));
-        var stroke = new SolidColorBrush(Color.FromArgb(66, 255, 255, 255));
         _shell = new Border
         {
             CornerRadius = new CornerRadius(18),
-            Background = fill,
-            BorderBrush = stroke,
             BorderThickness = new Thickness(1),
             Padding = new Thickness(13, 6, 13, 6),
             Cursor = Cursors.Hand,
             Child = _panel,
         };
+        ApplySurface();
         _shell.MouseLeftButtonUp += (_, _) => Clicked?.Invoke();
         _shell.MouseRightButtonUp += (_, e) => { ShowMenu(); e.Handled = true; };
         _shell.ToolTip = new ToolTip
@@ -66,16 +73,6 @@ public sealed class PeripheralCapsuleWindow : Window
         ToolTipService.SetInitialShowDelay(_shell, 350);
         ToolTipService.SetShowDuration(_shell, 15000);
         Content = _shell;
-
-        _menu = TaskbarCapsuleHost.BuildContextMenu(new (string, string, bool, Action)[]
-        {
-            ("打开外设电量", "\uE80F", false, () => Clicked?.Invoke()),
-            ("立即刷新电量", "\uE72C", false, () => RefreshRequested?.Invoke()),
-            ("隐藏任务栏胶囊", "\uE7B3", false, () => HideRequested?.Invoke()),
-            ("-", "", false, () => { }),
-            ("退出 Maxxing", "\uE7E8", true, () => ExitRequested?.Invoke()),
-        });
-        _menu.PlacementTarget = _shell;
 
         SourceInitialized += (_, _) =>
         {
@@ -104,11 +101,27 @@ public sealed class PeripheralCapsuleWindow : Window
         _positionTimer.Tick += (_, _) => { if (IsVisible) TaskbarCapsuleHost.RepositionAll(); };
     }
 
+    private ContextMenu BuildMenu()
+    {
+        var menu = TaskbarCapsuleHost.BuildContextMenu(new (string, string, bool, Action)[]
+        {
+            ("打开外设电量", "\uE80F", false, () => Clicked?.Invoke()),
+            ("立即刷新电量", "\uE72C", false, () => RefreshRequested?.Invoke()),
+            (_transparent ? "切换为原色底色" : "切换为透明底色", "\uE790", false, () => BackgroundToggleRequested?.Invoke()),
+            ("隐藏任务栏胶囊", "\uE7B3", false, () => HideRequested?.Invoke()),
+            ("-", "", false, () => { }),
+            ("退出 Maxxing", "\uE7E8", true, () => ExitRequested?.Invoke()),
+        });
+        menu.PlacementTarget = _shell;
+        return menu;
+    }
+
     private void ShowMenu()
     {
         try
         {
             Activate();
+            _menu = BuildMenu();
             _menu.PlacementTarget = _shell;
             _menu.Placement = TaskbarCapsuleHost.ShouldOpenMenuUp(this) ? PlacementMode.Top : PlacementMode.Bottom;
             _menu.HorizontalOffset = 0;
@@ -116,6 +129,20 @@ public sealed class PeripheralCapsuleWindow : Window
             _menu.IsOpen = true;
         }
         catch { }
+    }
+
+    private void ApplySurface()
+    {
+        _shell.Background = _transparent ? Brushes.Transparent : _opaqueFill;
+        _shell.BorderBrush = _transparent ? Brushes.Transparent : _opaqueStroke;
+        _shell.Effect = _transparent ? _transparentShadow : null;
+    }
+
+    public void SetTransparentBackground(bool transparent)
+    {
+        if (_transparent == transparent) return;
+        _transparent = transparent;
+        ApplySurface();
     }
 
     public void UpdateDevices(IReadOnlyList<PeripheralDevice> devices, int lowThreshold)
@@ -129,8 +156,7 @@ public sealed class PeripheralCapsuleWindow : Window
             .Where(d => d.Connected || d.Percent.HasValue)
             .OrderByDescending(d => d.Connected && d.Percent.HasValue)
             .ThenByDescending(d => d.Connected)
-            .Take(4)
-            .ToList();
+            .ToList(); // 不再只截前 4 台：接了多少台外设就显示多少台，避免第 5 台以后被悄悄藏掉
         if (visible.Count == 0)
         {
             _panel.Children.Add(new TextBlock { Text = "外设电量", FontSize = 12.5, Foreground = Brushes.White });
@@ -139,56 +165,54 @@ public sealed class PeripheralCapsuleWindow : Window
             return;
         }
 
-        // 同一品牌只在开头画一次品牌图标，后面跟各自的设备类型与电量；跨品牌时每台设备前画各自的品牌图标。
+        // 品牌图标每个品牌只画一次：同品牌多台设备共用开头的一个图标；不同品牌各自一组，互不重复。
         // 没有官方 logo 的品牌不再画首字母方块，只保留设备类型图标（品牌信息在悬浮提示里）。
         var groups = PeripheralBrands.BuildGroups(visible);
-        var singleBrand = groups.Count == 1 ? groups[0] : null;
         int shown = 0;
-        foreach (var d in visible)
+        foreach (var group in groups)
         {
-            if (shown == 0 && singleBrand != null && !string.IsNullOrEmpty(singleBrand.Logo))
+            bool onlyBrand = groups.Count == 1;
+            bool groupHasLogo = !string.IsNullOrEmpty(group.Logo);
+            bool firstInGroup = true;
+            foreach (var d in group.Devices)
             {
-                var brandIcon = BrandGlyph.Capsule(singleBrand.Logo, singleBrand.Mark, singleBrand.Color, 17, singleBrand.LogoWidth, singleBrand.LogoHeight);
-                brandIcon.VerticalAlignment = VerticalAlignment.Center;
-                brandIcon.Margin = new Thickness(0, 0, 7, 0);
-                _panel.Children.Add(brandIcon);
-            }
-            var item = new StackPanel
-            {
-                Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(shown == 0 ? 2 : 9, 0, 2, 0),
-            };
-            if (singleBrand == null)
-            {
-                var brand = PeripheralBrands.Match(d.Key, d.Name);
-                if (brand != null && !string.IsNullOrEmpty(brand.Logo))
+                bool logoHere = firstInGroup && groupHasLogo;
+                if (logoHere)
                 {
-                    var brandIcon = BrandGlyph.Capsule(brand.Logo, brand.Mark, brand.Color, 14, brand.LogoSize.Width, brand.LogoSize.Height);
+                    var brandIcon = BrandGlyph.Capsule(group.Logo, group.Mark, group.Color,
+                        onlyBrand ? 17 : 14, group.LogoWidth, group.LogoHeight);
                     brandIcon.VerticalAlignment = VerticalAlignment.Center;
-                    brandIcon.Margin = new Thickness(0, 0, 5, 0);
-                    item.Children.Add(brandIcon);
+                    brandIcon.Margin = new Thickness(shown == 0 ? 2 : 9, 0, onlyBrand ? 7 : 5, 0);
+                    _panel.Children.Add(brandIcon);
                 }
+                firstInGroup = false;
+
+                var item = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(logoHere ? 0 : (shown == 0 ? 2 : 9), 0, 2, 0),
+                };
+                var glyph = MainWindow.KindGlyph(d.Kind, Color.FromRgb(184, 196, 218));
+                glyph.Width = 14;
+                glyph.Height = 14;
+                glyph.VerticalAlignment = VerticalAlignment.Center;
+                glyph.ToolTip = d.KindLabel;
+                item.Children.Add(glyph);
+                bool low = _lowThreshold > 0 && d.Connected && !d.Charging && d.Percent is int p && p <= _lowThreshold;
+                var pctColor = !d.Connected ? Color.FromRgb(140, 150, 170)
+                    : d.Charging ? Color.FromRgb(110, 231, 183)
+                    : low ? Color.FromRgb(255, 180, 84)
+                    : d.Asleep || !d.Percent.HasValue ? Color.FromRgb(168, 180, 202)
+                    : Colors.White;
+                item.Children.Add(new TextBlock
+                {
+                    Text = d.PercentText, FontSize = 14, FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(pctColor), VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(4, 0, 0, 0)
+                });
+                _panel.Children.Add(item);
+                shown++;
             }
-            var glyph = MainWindow.KindGlyph(d.Kind, Color.FromRgb(184, 196, 218));
-            glyph.Width = 14;
-            glyph.Height = 14;
-            glyph.VerticalAlignment = VerticalAlignment.Center;
-            glyph.ToolTip = d.KindLabel;
-            item.Children.Add(glyph);
-            bool low = _lowThreshold > 0 && d.Connected && !d.Charging && d.Percent is int p && p <= _lowThreshold;
-            var pctColor = !d.Connected ? Color.FromRgb(140, 150, 170)
-                : d.Charging ? Color.FromRgb(110, 231, 183)
-                : low ? Color.FromRgb(255, 180, 84)
-                : d.Asleep || !d.Percent.HasValue ? Color.FromRgb(168, 180, 202)
-                : Colors.White;
-            item.Children.Add(new TextBlock
-            {
-                Text = d.PercentText, FontSize = 14, FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(pctColor), VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(4, 0, 0, 0)
-            });
-            _panel.Children.Add(item);
-            shown++;
         }
         UpdateTooltip(visible);
         Dispatcher.BeginInvoke(new Action(TaskbarCapsuleHost.RepositionAll), DispatcherPriority.Loaded);

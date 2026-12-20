@@ -76,6 +76,13 @@ public partial class MainWindow : Window
     private BatteryToastWindow? _batteryToast;
     private readonly Queue<BatteryAlert> _batteryAlertQueue = new();
 
+    // 窄窗口响应式布局（komorebi 平铺等窄宽度场景）
+    private readonly Dictionary<FrameworkElement, Thickness> _responsiveMargins = new();
+    private readonly Dictionary<FrameworkElement, Thickness> _responsivePaddings = new();
+    private bool? _compactLayout;
+    private bool _applyingResponsive;
+    private Visibility _devResetWideVisibility = Visibility.Collapsed;
+
     // 软件推荐
     private bool _picksUiReady;
     private List<RecommendedApp> _picksAll = new();
@@ -227,6 +234,40 @@ public partial class MainWindow : Window
     // ==================== 窗口外观 ====================
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
+
+    private const int GWL_STYLE = -16;
+    private const int GWL_EXSTYLE = -20;
+    private const long WS_CAPTION = 0x00C00000L;
+    private const long WS_EX_WINDOWEDGE = 0x00000100L;
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_NOZORDER = 0x0004;
+    private const uint SWP_NOACTIVATE = 0x0010;
+    private const uint SWP_FRAMECHANGED = 0x0020;
+
+    /// <summary>
+    /// komorebi 等平铺窗口管理器只接管带 WS_CAPTION + WS_THICKFRAME + WS_EX_WINDOWEDGE 的窗口。
+    /// WPF 的 WindowStyle=None 不会带 WS_CAPTION，这里补上标志位（不改 Maxxing 自己的无边框界面）。
+    /// </summary>
+    private static void EnsureWindowManagerEligible(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        long style = GetWindowLongPtr(hwnd, GWL_STYLE).ToInt64();
+        long exStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
+        long newStyle = style | WS_CAPTION;
+        long newExStyle = exStyle | WS_EX_WINDOWEDGE;
+        if (newStyle == style && newExStyle == exStyle) return;
+        SetWindowLongPtr(hwnd, GWL_STYLE, new IntPtr(newStyle));
+        SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(newExStyle));
+        SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
 
     protected override void OnSourceInitialized(EventArgs e)
     {
@@ -234,6 +275,7 @@ public partial class MainWindow : Window
         try
         {
             var hwnd = new WindowInteropHelper(this).Handle;
+            EnsureWindowManagerEligible(hwnd);
             // Windows 11 使用系统原生圆角；Windows 10 不支持该属性，改用窗口区域裁出圆角。
             if (Environment.OSVersion.Version.Build >= 22000)
             {
@@ -455,6 +497,7 @@ public partial class MainWindow : Window
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         _loaded = true;
+        CaptureResponsiveBaseline();
         _settings = Storage.LoadSettings();
         Services.AppLog.Info($"启动 Maxxing {CurrentVersionText} · {Storage.EditionName}");
         if (TxtAboutVersion != null) TxtAboutVersion.Text = "版本 " + CurrentVersionText + " · " + Storage.EditionName;
@@ -470,6 +513,7 @@ public partial class MainWindow : Window
         ApplyGlass(_settings.GlassLevel, syncControls: true);
         _batteryUiReady = true;
         ChkBatteryCapsule.IsChecked = _settings.PeripheralCapsuleEnabled;
+        if (ChkBatteryCapsuleTransparent != null) ChkBatteryCapsuleTransparent.IsChecked = _settings.CapsuleTransparentBackground;
         UpdateBatteryThresholdButton();
         if (!_batteryPaused)
         {
@@ -480,6 +524,7 @@ public partial class MainWindow : Window
         _picksUiReady = true;
         _usageUiReady = true;
         if (ChkQuotaCapsule != null) ChkQuotaCapsule.IsChecked = _settings.AiQuotaCapsuleEnabled;
+        if (ChkQuotaCapsuleTransparent != null) ChkQuotaCapsuleTransparent.IsChecked = _settings.CapsuleTransparentBackground;
         RefreshUsageData(silent: true);
         _usageTimer.Start();
         _layoutUiReady = true;
@@ -493,6 +538,7 @@ public partial class MainWindow : Window
         InitGuard();
         _guardTimer.Start();
         RestoreLastPage();
+        ApplyResponsiveLayout(force: true);
         if (Storage.IsDevEdition)
         {
             // 开发版：界面与正常版一致，只在左下角多一个重置按钮；启动时不自动检测软件更新，由用户手动点「重新扫描」。
@@ -502,6 +548,185 @@ public partial class MainWindow : Window
         else
         {
             await RescanAsync();
+        }
+    }
+
+    private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        ApplyResponsiveLayout();
+    }
+
+    private void CaptureResponsiveBaseline()
+    {
+        if (_responsiveMargins.Count > 0) return;
+        _devResetWideVisibility = BtnDevResetSidebar?.Visibility ?? Visibility.Collapsed;
+
+        var pages = new FrameworkElement?[]
+        {
+            PageOverview, PageVerified, PageUncertain, PageIntercepted, PageGreen, PageBattery,
+            PageRelease, PagePicks, PageLayout, PageUsage, PageTimeUse, PageHistory, PageSettings, PageAbout
+        };
+        foreach (var page in pages)
+        {
+            if (page == null) continue;
+            CollectResponsiveMetrics(page);
+        }
+    }
+
+    private void CollectResponsiveMetrics(DependencyObject parent)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is FrameworkElement fe)
+            {
+                var m = fe.Margin;
+                if (m.Left >= 29.5 && m.Left <= 30.5 && !_responsiveMargins.ContainsKey(fe))
+                    _responsiveMargins[fe] = m;
+                if (fe is Control ctl)
+                {
+                    var p = ctl.Padding;
+                    if (p.Left >= 29.5 && p.Left <= 30.5 && !_responsivePaddings.ContainsKey(fe))
+                        _responsivePaddings[fe] = p;
+                }
+                else if (fe is Border bd)
+                {
+                    var p = bd.Padding;
+                    if (p.Left >= 29.5 && p.Left <= 30.5 && !_responsivePaddings.ContainsKey(fe))
+                        _responsivePaddings[fe] = p;
+                }
+            }
+            CollectResponsiveMetrics(child);
+        }
+    }
+
+    private void ApplyResponsiveLayout(bool force = false)
+    {
+        if (_applyingResponsive) return;
+        if (!force && !_loaded) return;
+        if (double.IsNaN(ActualWidth) || ActualWidth <= 0) return;
+
+        bool compact = ActualWidth < 1040;
+        if (!force && _compactLayout == compact) return;
+        bool changed = _compactLayout != compact;
+        _compactLayout = compact;
+        _applyingResponsive = true;
+        try
+        {
+            // 1. 侧边栏：窄屏收成 68px 图标栏
+            SidebarColumn.Width = new GridLength(compact ? 68 : 286);
+            SidebarBorder.Margin = compact ? new Thickness(10, 10, 0, 10) : new Thickness(14, 14, 0, 14);
+            SidebarBorder.CornerRadius = new CornerRadius(compact ? 20 : 24);
+            SidebarBrandPanel.Margin = compact ? new Thickness(0, 12, 0, 6) : new Thickness(20, 16, 16, 6);
+            SidebarBrandPanel.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+            SidebarBrandText.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            ImgBrandLogo.Width = compact ? 36 : 44;
+            ImgBrandLogo.Height = compact ? 36 : 44;
+
+            BtnRescan.Height = compact ? 36 : 42;
+            BtnRescan.Margin = compact ? new Thickness(9, 4, 9, 2) : new Thickness(16, 4, 16, 2);
+            BtnRescan.Padding = compact ? new Thickness(0) : new Thickness(14, 0, 14, 0);
+            BtnRescan.HorizontalContentAlignment = HorizontalAlignment.Center;
+            RescanLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            BtnRescan.ToolTip = compact ? "重新扫描" : null;
+
+            NavGroupOverview.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            NavGroupUpdate.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            NavGroupLocal.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            NavGroupTools.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+
+            var compactNav = (Style)FindResource("CompactNavRadio");
+            var normalNav = (Style)FindResource("NavRadio");
+            var navItems = new (RadioButton Rb, string Tip)[]
+            {
+                (NavOverview, "总览"), (NavVerified, "可更新"), (NavUncertain, "待确认"), (NavIntercepted, "已拦截误报"),
+                (NavHistory, "更新记录"), (NavGreen, "绿色版"), (NavPicks, "软件推荐"), (NavBattery, "外设电量"),
+                (NavRelease, "解除占用"), (NavLayout, "桌面布局"), (NavUsage, "AI 额度"), (NavTimeUse, "使用时长"),
+                (NavSettings, "设置"), (NavAbout, "关于")
+            };
+            foreach (var (rb, tip) in navItems)
+            {
+                if (rb == null) continue;
+                rb.Style = compact ? compactNav : normalNav;
+                rb.ToolTip = compact ? tip : null;
+            }
+
+            BtnDevResetSidebar.Visibility = compact ? Visibility.Collapsed : _devResetWideVisibility;
+            SidebarInfoBorder.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            TopBarRow.Height = new GridLength(compact ? 38 : 50);
+            TopBarButtons.Margin = compact ? new Thickness(0, 0, 8, 0) : new Thickness(0, 0, 12, 0);
+
+            // 2. 页面边距与 Padding 收紧
+            foreach (var kv in _responsiveMargins)
+            {
+                if (!compact) { kv.Key.Margin = kv.Value; continue; }
+                var m = kv.Value;
+                double top = m.Top <= 6 ? 2 : Math.Min(m.Top, 12);
+                double bottom = m.Bottom <= 0 ? 0 : Math.Min(m.Bottom, 20);
+                double right = m.Right <= 22 ? 12 : 16;
+                kv.Key.Margin = new Thickness(16, top, right, bottom);
+            }
+            foreach (var kv in _responsivePaddings)
+            {
+                var p = compact ? new Thickness(16, 10, 16, 18) : kv.Value;
+                if (kv.Key is Control ctl2) ctl2.Padding = p;
+                else if (kv.Key is Border bd2) bd2.Padding = p;
+            }
+
+            // 3. 外设电量工具条：宽屏单行，窄屏上下两行并可折行
+            if (compact)
+            {
+                Grid.SetRow(BatteryToolbarActions, 1);
+                Grid.SetColumn(BatteryToolbarActions, 0);
+                Grid.SetColumnSpan(BatteryToolbarActions, 2);
+                BatteryToolbarActions.Margin = new Thickness(0, 8, 0, 0);
+                BatteryToolbarActions.HorizontalAlignment = HorizontalAlignment.Stretch;
+                TxtBatterySummary.Margin = new Thickness(0);
+                BatteryToolbarCard.Padding = new Thickness(16, 12, 16, 12);
+            }
+            else
+            {
+                Grid.SetRow(BatteryToolbarActions, 0);
+                Grid.SetColumn(BatteryToolbarActions, 1);
+                Grid.SetColumnSpan(BatteryToolbarActions, 1);
+                BatteryToolbarActions.Margin = new Thickness(12, 0, 0, 0);
+                BatteryToolbarActions.HorizontalAlignment = HorizontalAlignment.Right;
+                TxtBatterySummary.Margin = new Thickness(0, 0, 12, 0);
+                BatteryToolbarCard.Padding = new Thickness(24, 18, 24, 18);
+            }
+
+            // 4. 总览页头部：窄屏下右侧统计移到标题下方
+            if (compact)
+            {
+                Grid.SetRow(OverviewHeaderStats, 1);
+                Grid.SetColumn(OverviewHeaderStats, 0);
+                Grid.SetColumnSpan(OverviewHeaderStats, 2);
+                OverviewHeaderStats.HorizontalAlignment = HorizontalAlignment.Left;
+                OverviewHeaderStats.Margin = new Thickness(0, 10, 0, 0);
+            }
+            else
+            {
+                Grid.SetRow(OverviewHeaderStats, 0);
+                Grid.SetColumn(OverviewHeaderStats, 1);
+                Grid.SetColumnSpan(OverviewHeaderStats, 1);
+                OverviewHeaderStats.HorizontalAlignment = HorizontalAlignment.Right;
+                OverviewHeaderStats.Margin = new Thickness(0);
+            }
+
+            // 5. 固定列卡片在窄屏改为少列
+            PicksListPanel.Columns = compact ? 2 : 3;
+            LayoutListPanel.Columns = compact ? 2 : 3;
+            TimeStatPanel.Columns = compact ? 2 : 4;
+
+            if (changed && _batteryUiReady && _batterySnap != null && !_batteryBusy)
+            {
+                Dispatcher.BeginInvoke(new Action(() => { if (_batterySnap != null) RenderBatteryCards(_batterySnap); }), DispatcherPriority.Background);
+            }
+        }
+        finally
+        {
+            _applyingResponsive = false;
         }
     }
 
@@ -1098,17 +1323,6 @@ public partial class MainWindow : Window
     {
         if (string.IsNullOrWhiteSpace(exePath)) return "";
         try { return NormalizeDirKey(System.IO.Path.GetDirectoryName(exePath)); } catch { return ""; }
-    }
-
-    private void PortableCheckNew_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement fe || fe.DataContext is not PortableItem p) return;
-        try
-        {
-            string q = Uri.EscapeDataString($"{p.Name} 官网 最新版本 下载");
-            Process.Start(new ProcessStartInfo($"https://www.bing.com/search?q={q}") { UseShellExecute = true });
-        }
-        catch (Exception ex) { Dialogs.AppDialog.Warn(this, "打不开浏览器", ex.Message); }
     }
 
     private void PortableExclude_Click(object sender, RoutedEventArgs e)
@@ -3235,7 +3449,8 @@ public partial class MainWindow : Window
 
 private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
     {
-        var card = new Border { Margin = new Thickness(0, 0, 0, 12), Padding = new Thickness(22, 18, 22, 16) };
+        bool compact = _compactLayout == true;
+        var card = new Border { Margin = new Thickness(0, 0, 0, 12), Padding = compact ? new Thickness(16, 12, 16, 10) : new Thickness(22, 18, 22, 16) };
         card.SetResourceReference(Border.StyleProperty, "GlassCard");
 
         var root = new StackPanel();
@@ -3246,11 +3461,13 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
 
         // 品牌图块：品牌色打底，有官方 logo 就放 logo；没收录的放通用外设图形，不再放首字母
         var tileColor = ColorFromHex(g.Color);
-        FrameworkElement tileFace = BrandGlyph.Logo(g.Logo, Colors.White, 42, g.LogoWidth, g.LogoHeight)
-            ?? BrandGlyph.Neutral(Colors.White, 42);
+        double logoTile = compact ? 36 : 42;
+        int tileBox = compact ? 56 : 66;
+        FrameworkElement tileFace = BrandGlyph.Logo(g.Logo, Colors.White, logoTile, g.LogoWidth, g.LogoHeight)
+            ?? BrandGlyph.Neutral(Colors.White, logoTile);
         var tile = new Border
         {
-            Width = 66, Height = 66, CornerRadius = new CornerRadius(18),
+            Width = tileBox, Height = tileBox, CornerRadius = new CornerRadius(compact ? 16 : 18),
             Background = new SolidColorBrush(tileColor),
             VerticalAlignment = VerticalAlignment.Center,
             Child = tileFace
@@ -3258,16 +3475,16 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         Grid.SetColumn(tile, 0);
         head.Children.Add(tile);
 
-        var info = new StackPanel { Margin = new Thickness(16, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
-        var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
-        titleRow.Children.Add(new TextBlock { Text = g.Name, FontSize = 20, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        var info = new StackPanel { Margin = compact ? new Thickness(12, 0, 8, 0) : new Thickness(16, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        var titleRow = new WrapPanel { Orientation = Orientation.Horizontal };
+        titleRow.Children.Add(new TextBlock { Text = g.Name, FontSize = compact ? 18 : 20, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         titleRow.Children.Add(Pill(g.CountText, "#EEF1F6", "#4E5D7A", new Thickness(10, 0, 0, 0)));
         if (threshold > 0 && g.HasLow(threshold)) titleRow.Children.Add(Pill("电量偏低", "#FDE8EA", "#C93B48", new Thickness(8, 0, 0, 0)));
         info.Children.Add(titleRow);
         info.Children.Add(new TextBlock
         {
             Text = g.Mark,
-            FontSize = 12.5, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 5, 0, 0)
+            FontSize = 12.5, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 5, 0, 0), TextWrapping = TextWrapping.Wrap
         });
         Grid.SetColumn(info, 1);
         head.Children.Add(info);
@@ -3868,13 +4085,47 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         ShowBatteryBanner(on, on ? "任务栏电量胶囊已开启；点击胶囊可回到本页。" : "任务栏电量胶囊已关闭。");
     }
 
+    private bool _syncingCapsuleTransparency;
+
+    private void ApplyCapsuleTransparency()
+    {
+        bool transparent = _settings.CapsuleTransparentBackground;
+        _syncingCapsuleTransparency = true;
+        try
+        {
+            if (ChkBatteryCapsuleTransparent != null) ChkBatteryCapsuleTransparent.IsChecked = transparent;
+            if (ChkQuotaCapsuleTransparent != null) ChkQuotaCapsuleTransparent.IsChecked = transparent;
+        }
+        finally { _syncingCapsuleTransparency = false; }
+        _capsule?.SetTransparentBackground(transparent);
+        _quotaCapsule?.SetTransparentBackground(transparent);
+    }
+
+    private void CapsuleTransparency_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_syncingCapsuleTransparency || _settings == null) return;
+        bool transparent = sender is CheckBox cb && cb.IsChecked == true;
+        if (_settings.CapsuleTransparentBackground == transparent) return;
+        _settings.CapsuleTransparentBackground = transparent;
+        Storage.SaveSettings(_settings);
+        ApplyCapsuleTransparency();
+    }
+
+    private void ToggleCapsuleTransparency()
+    {
+        if (_settings == null) return;
+        _settings.CapsuleTransparentBackground = !_settings.CapsuleTransparentBackground;
+        Storage.SaveSettings(_settings);
+        ApplyCapsuleTransparency();
+    }
+
     private void UpdateBatteryCapsule(PeripheralSnapshot? snap)
     {
         if (_settings.PeripheralCapsuleEnabled && snap != null && snap.Available)
         {
             if (_capsule == null)
             {
-                _capsule = new PeripheralCapsuleWindow();
+                _capsule = new PeripheralCapsuleWindow(_settings.CapsuleTransparentBackground);
                 _capsule.Clicked += () => Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
@@ -3883,6 +4134,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
                     NavBattery.IsChecked = true;
                 }));
                 _capsule.RefreshRequested += () => Dispatcher.BeginInvoke(new Action(() => RefreshBatteryData(silent: true)));
+                _capsule.BackgroundToggleRequested += () => Dispatcher.BeginInvoke(new Action(ToggleCapsuleTransparency));
                 _capsule.HideRequested += () => Dispatcher.BeginInvoke(new Action(() =>
                 {
                     _settings.PeripheralCapsuleEnabled = false;
@@ -3892,6 +4144,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
                 }));
                 _capsule.ExitRequested += () => Dispatcher.BeginInvoke(new Action(Close));
             }
+            _capsule.SetTransparentBackground(_settings.CapsuleTransparentBackground);
             _capsule.UpdateDevices(snap.Devices, snap.LowThreshold);
             if (!_capsule.IsVisible) _capsule.Show();
         }
@@ -5013,13 +5266,14 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         {
             if (_quotaCapsule == null)
             {
-                _quotaCapsule = new AiQuotaCapsuleWindow();
+                _quotaCapsule = new AiQuotaCapsuleWindow(_settings.CapsuleTransparentBackground);
                 _quotaCapsule.OpenRequested += () => Dispatcher.BeginInvoke(new Action(() => OpenUsagePageFromCapsule()));
                 _quotaCapsule.RefreshRequested += () => Dispatcher.BeginInvoke(new Action(async () =>
                 {
                     if (_usageBusy) return;
                     await RunUsageRefreshAsync(silent: true, forceNetwork: true);
                 }));
+                _quotaCapsule.BackgroundToggleRequested += () => Dispatcher.BeginInvoke(new Action(ToggleCapsuleTransparency));
                 _quotaCapsule.HideRequested += () => Dispatcher.BeginInvoke(new Action(() =>
                 {
                     _settings.AiQuotaCapsuleEnabled = false;
@@ -5029,6 +5283,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
                 }));
                 _quotaCapsule.ExitRequested += () => Dispatcher.BeginInvoke(new Action(Close));
             }
+            _quotaCapsule.SetTransparentBackground(_settings.CapsuleTransparentBackground);
             _quotaCapsule.UpdateQuotas(snap.Quotas);
         }
         else if (_quotaCapsule != null && _quotaCapsule.IsVisible)
