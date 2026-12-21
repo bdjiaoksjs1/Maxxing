@@ -67,7 +67,7 @@ jobs:
       - name: Publish stable single-file exe
         shell: pwsh
         run: |
-          dotnet publish src/ClearLens/ClearLens.csproj `
+          dotnet publish src/Maxxing/Maxxing.csproj `
             -c Release -r win-x64 --self-contained true `
             -p:PublishSingleFile=true `
             -p:IncludeNativeLibrariesForSelfExtract=true `

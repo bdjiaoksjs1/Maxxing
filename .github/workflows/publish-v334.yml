@@ -41,7 +41,7 @@ jobs:
       - name: Publish stable single-file exe
         shell: pwsh
         run: |
-          dotnet publish src/ClearLens/ClearLens.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -p:NuGetAudit=false -p:Version=3.3.4 -p:FileVersion=3.3.4.0 -o staging
+          dotnet publish src/Maxxing/Maxxing.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -p:NuGetAudit=false -p:Version=3.3.4 -p:FileVersion=3.3.4.0 -o staging
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $exe = "staging/Maxxing.exe"
           if (-not (Test-Path -LiteralPath $exe)) { throw "Maxxing.exe not found" }
