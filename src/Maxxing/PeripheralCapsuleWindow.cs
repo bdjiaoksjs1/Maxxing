@@ -5,7 +5,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using Maxxing.Models;
 
@@ -27,10 +26,6 @@ public sealed class PeripheralCapsuleWindow : Window
     private readonly Border _shell;
     private readonly SolidColorBrush _opaqueFill = new(Color.FromArgb(232, 26, 31, 46));
     private readonly SolidColorBrush _opaqueStroke = new(Color.FromArgb(66, 255, 255, 255));
-    private readonly DropShadowEffect _transparentShadow = new()
-    {
-        Color = Colors.Black, BlurRadius = 4, ShadowDepth = 0, Opacity = 0.72, RenderingBias = RenderingBias.Quality,
-    };
     private readonly DispatcherTimer _positionTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private ContextMenu? _menu;
     private bool _transparent;
@@ -47,6 +42,8 @@ public sealed class PeripheralCapsuleWindow : Window
         ShowInTaskbar = false;
         ShowActivated = false;
         Topmost = true;
+        UseLayoutRounding = true;
+        SnapsToDevicePixels = true;
         ResizeMode = ResizeMode.NoResize;
         SizeToContent = SizeToContent.WidthAndHeight;
         Focusable = false;
@@ -135,7 +132,9 @@ public sealed class PeripheralCapsuleWindow : Window
     {
         _shell.Background = _transparent ? Brushes.Transparent : _opaqueFill;
         _shell.BorderBrush = _transparent ? Brushes.Transparent : _opaqueStroke;
-        _shell.Effect = _transparent ? _transparentShadow : null;
+        // 透明模式下不给内容容器整体加 DropShadowEffect：Effect 会把整棵子树先栅格化，
+        // 任务栏上的小图标和文字会因此发虚。前景对比度改由深浅主题自适应墨色保证。
+        _shell.Effect = null;
     }
 
     public void SetTransparentBackground(bool transparent)
@@ -143,6 +142,7 @@ public sealed class PeripheralCapsuleWindow : Window
         if (_transparent == transparent) return;
         _transparent = transparent;
         ApplySurface();
+        UpdateDevices(_devices, _lowThreshold);
     }
 
     public void UpdateDevices(IReadOnlyList<PeripheralDevice> devices, int lowThreshold)
@@ -157,9 +157,13 @@ public sealed class PeripheralCapsuleWindow : Window
             .OrderByDescending(d => d.Connected && d.Percent.HasValue)
             .ThenByDescending(d => d.Connected)
             .ToList(); // 不再只截前 4 台：接了多少台外设就显示多少台，避免第 5 台以后被悄悄藏掉
+        bool darkInk = TaskbarCapsuleHost.UseDarkInk(_transparent);
+        Color ink = darkInk ? Color.FromRgb(15, 23, 42) : Colors.White;
         if (visible.Count == 0)
         {
-            _panel.Children.Add(new TextBlock { Text = "外设电量", FontSize = 12.5, Foreground = Brushes.White });
+            var empty = new TextBlock { Text = "外设电量", FontSize = 12.5, Foreground = new SolidColorBrush(ink) };
+            TextOptions.SetTextFormattingMode(empty, TextFormattingMode.Display);
+            _panel.Children.Add(empty);
             UpdateTooltip(visible);
             Dispatcher.BeginInvoke(new Action(TaskbarCapsuleHost.RepositionAll), DispatcherPriority.Loaded);
             return;
@@ -168,6 +172,7 @@ public sealed class PeripheralCapsuleWindow : Window
         // 品牌图标每个品牌只画一次：同品牌多台设备共用开头的一个图标；不同品牌各自一组，互不重复。
         // 没有官方 logo 的品牌不再画首字母方块，只保留设备类型图标（品牌信息在悬浮提示里）。
         var groups = PeripheralBrands.BuildGroups(visible);
+        Color glyphInk = darkInk ? Color.FromRgb(30, 41, 59) : Color.FromRgb(214, 224, 242);
         int shown = 0;
         foreach (var group in groups)
         {
@@ -179,10 +184,11 @@ public sealed class PeripheralCapsuleWindow : Window
                 bool logoHere = firstInGroup && groupHasLogo;
                 if (logoHere)
                 {
+                    // 18 正好是 24 基准画布的 0.75 倍，落在整像素比例上，比 14/17 的不规则缩放清晰得多。
                     var brandIcon = BrandGlyph.Capsule(group.Logo, group.Mark, group.Color,
-                        onlyBrand ? 17 : 14, group.LogoWidth, group.LogoHeight);
+                        18, group.LogoWidth, group.LogoHeight, darkInk);
                     brandIcon.VerticalAlignment = VerticalAlignment.Center;
-                    brandIcon.Margin = new Thickness(shown == 0 ? 2 : 9, 0, onlyBrand ? 7 : 5, 0);
+                    brandIcon.Margin = new Thickness(shown == 0 ? 1 : 10, 0, onlyBrand ? 6 : 4, 0);
                     _panel.Children.Add(brandIcon);
                 }
                 firstInGroup = false;
@@ -190,26 +196,40 @@ public sealed class PeripheralCapsuleWindow : Window
                 var item = new StackPanel
                 {
                     Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(logoHere ? 0 : (shown == 0 ? 2 : 9), 0, 2, 0),
+                    Margin = new Thickness(logoHere ? 0 : (shown == 0 ? 1 : 10), 0, 2, 0),
                 };
-                var glyph = MainWindow.KindGlyph(d.Kind, Color.FromRgb(184, 196, 218));
-                glyph.Width = 14;
-                glyph.Height = 14;
+                var glyph = MainWindow.KindGlyph(d.Kind, glyphInk, 18, 2.2);
+                glyph.Width = 18;
+                glyph.Height = 18;
                 glyph.VerticalAlignment = VerticalAlignment.Center;
                 glyph.ToolTip = d.KindLabel;
                 item.Children.Add(glyph);
                 bool low = _lowThreshold > 0 && d.Connected && !d.Charging && d.Percent is int p && p <= _lowThreshold;
-                var pctColor = !d.Connected ? Color.FromRgb(140, 150, 170)
-                    : d.Charging ? Color.FromRgb(110, 231, 183)
-                    : low ? Color.FromRgb(255, 180, 84)
-                    : d.Asleep || !d.Percent.HasValue ? Color.FromRgb(168, 180, 202)
-                    : Colors.White;
-                item.Children.Add(new TextBlock
+                Color pctColor;
+                if (darkInk)
+                {
+                    pctColor = !d.Connected ? Color.FromRgb(71, 85, 105)
+                        : d.Charging ? Color.FromRgb(4, 120, 87)
+                        : low ? Color.FromRgb(180, 83, 9)
+                        : d.Asleep || !d.Percent.HasValue ? Color.FromRgb(71, 85, 105)
+                        : Color.FromRgb(15, 23, 42);
+                }
+                else
+                {
+                    pctColor = !d.Connected ? Color.FromRgb(140, 150, 170)
+                        : d.Charging ? Color.FromRgb(110, 231, 183)
+                        : low ? Color.FromRgb(255, 180, 84)
+                        : d.Asleep || !d.Percent.HasValue ? Color.FromRgb(168, 180, 202)
+                        : Colors.White;
+                }
+                var pctText = new TextBlock
                 {
                     Text = d.PercentText, FontSize = 14, FontWeight = FontWeights.SemiBold,
                     Foreground = new SolidColorBrush(pctColor), VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(4, 0, 0, 0)
-                });
+                };
+                TextOptions.SetTextFormattingMode(pctText, TextFormattingMode.Display);
+                item.Children.Add(pctText);
                 _panel.Children.Add(item);
                 shown++;
             }

@@ -3681,14 +3681,15 @@ public partial class MainWindow : Window
     internal static (string Tint, string Ink) KindLookFor(PeripheralKind kind) => KindLook.TryGetValue(kind, out var v) ? v : KindLook[PeripheralKind.Other];
 
     /// <summary>设备类型的线性图标，24×24 画布，随品牌卡片一起缩放。</summary>
-    internal static FrameworkElement KindGlyph(PeripheralKind kind, Color ink, double size = 23)
+    internal static FrameworkElement KindGlyph(PeripheralKind kind, Color ink, double size = 23, double strokeWeight = 1.7)
     {
         var canvas = new Canvas { Width = 24, Height = 24 };
         var stroke = new SolidColorBrush(ink);
         var fill = new SolidColorBrush(ink);
 
-        void Line(string data, double thickness = 1.7)
+        void Line(string data, double thickness = 0)
         {
+            if (thickness <= 0) thickness = strokeWeight;
             canvas.Children.Add(new System.Windows.Shapes.Path
             {
                 Data = Geometry.Parse(data),
@@ -3700,8 +3701,9 @@ public partial class MainWindow : Window
             });
         }
         void Solid(string data) => canvas.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse(data), Fill = fill });
-        void Ring(double cx, double cy, double r, double thickness = 1.7)
+        void Ring(double cx, double cy, double r, double thickness = 0)
         {
+            if (thickness <= 0) thickness = strokeWeight;
             var e = new Ellipse { Width = r * 2, Height = r * 2, Stroke = stroke, StrokeThickness = thickness };
             Canvas.SetLeft(e, cx - r);
             Canvas.SetTop(e, cy - r);
@@ -3766,7 +3768,7 @@ public partial class MainWindow : Window
                 break;
         }
 
-        return new Viewbox { Width = size, Height = size, Child = canvas, Stretch = Stretch.Uniform };
+        return new Viewbox { Width = size, Height = size, Child = canvas, Stretch = Stretch.Uniform, SnapsToDevicePixels = true, UseLayoutRounding = true };
     }
 
 private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)

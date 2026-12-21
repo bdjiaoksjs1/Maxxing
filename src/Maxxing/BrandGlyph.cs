@@ -39,7 +39,7 @@ internal static class BrandGlyph
                 }
             };
             canvas.Children.Add(path);
-            return new Viewbox { Width = size, Height = size, Child = canvas, Stretch = Stretch.Uniform };
+            return new Viewbox { Width = size, Height = size, Child = canvas, Stretch = Stretch.Uniform, SnapsToDevicePixels = true, UseLayoutRounding = true };
         }
         catch
         {
@@ -62,7 +62,7 @@ internal static class BrandGlyph
             Canvas.SetTop(r, y);
             canvas.Children.Add(r);
         }
-        return new Viewbox { Width = size, Height = size, Child = canvas, Stretch = Stretch.Uniform };
+        return new Viewbox { Width = size, Height = size, Child = canvas, Stretch = Stretch.Uniform, SnapsToDevicePixels = true, UseLayoutRounding = true };
     }
 
     /// <summary>品牌色圆角块 + 通用外设图形（没有 logo 时的兜底，不再显示字母）。</summary>
@@ -77,12 +77,20 @@ internal static class BrandGlyph
     }
 
     /// <summary>
-    /// 任务栏胶囊（深色底）里用的品牌图形：有 logo 画 logo，没有就用品牌色块 + 通用外设图形。
-    /// 深色底上过暗的品牌色会提亮，保证看得清。
+    /// 任务栏胶囊里用的品牌图形：有 logo 画 logo，没有就用品牌色块 + 通用外设图形。
+    /// 默认面向深色底（过暗品牌色会提亮）；<paramref name="onLightBackground"/> 为真时面向浅色任务栏，
+    /// 保留品牌原本的饱和色，过亮的颜色反而压深，避免浅底上发白、发虚。
     /// </summary>
-    public static FrameworkElement Capsule(string? pathData, string? mark, string colorHex, double size, double viewWidth = 24, double viewHeight = 24)
+    public static FrameworkElement Capsule(string? pathData, string? mark, string colorHex, double size, double viewWidth = 24, double viewHeight = 24, bool onLightBackground = false)
     {
         Color brand = Hex(colorHex);
+        if (onLightBackground)
+        {
+            Color deep = Deepen(brand);
+            var lightLogo = Logo(pathData, deep, size, viewWidth, viewHeight);
+            if (lightLogo != null) return lightLogo;
+            return Monogram(mark, deep, Colors.White, size);
+        }
         Color ink = Lift(brand);
         bool lifted = ink != brand;
         var logo = Logo(pathData, ink, size, viewWidth, viewHeight);
@@ -94,6 +102,18 @@ internal static class BrandGlyph
     {
         try { return (Color)ColorConverter.ConvertFromString(hex ?? "")!; }
         catch { return Color.FromRgb(138, 151, 173); }
+    }
+
+    /// <summary>浅色任务栏上过亮的品牌色压深到适合浅底的亮度范围，保留色相并提升对比度。</summary>
+    public static Color Deepen(Color c)
+    {
+        double luma = 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B;
+        if (luma <= 145) return c;
+        double t = Math.Min(0.55, 1 - 120 / luma);
+        return Color.FromRgb(
+            (byte)Math.Round(c.R * (1 - t)),
+            (byte)Math.Round(c.G * (1 - t)),
+            (byte)Math.Round(c.B * (1 - t)));
     }
 
     /// <summary>亮度偏低的品牌色向白色混 62%：保持色相，同时能在深色底上看清。</summary>

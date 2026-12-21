@@ -5,7 +5,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using Maxxing.Models;
 using Maxxing.Services;
@@ -28,10 +27,6 @@ public sealed class AiQuotaCapsuleWindow : Window
     private readonly Border _shell;
     private readonly SolidColorBrush _opaqueFill = new(Color.FromArgb(232, 26, 31, 46));
     private readonly SolidColorBrush _opaqueStroke = new(Color.FromArgb(66, 255, 255, 255));
-    private readonly DropShadowEffect _transparentShadow = new()
-    {
-        Color = Colors.Black, BlurRadius = 4, ShadowDepth = 0, Opacity = 0.72, RenderingBias = RenderingBias.Quality,
-    };
     private readonly DispatcherTimer _positionTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private ContextMenu? _menu;
     private bool _transparent;
@@ -47,6 +42,8 @@ public sealed class AiQuotaCapsuleWindow : Window
         ShowInTaskbar = false;
         ShowActivated = false;
         Topmost = true;
+        UseLayoutRounding = true;
+        SnapsToDevicePixels = true;
         ResizeMode = ResizeMode.NoResize;
         SizeToContent = SizeToContent.WidthAndHeight;
         Focusable = false;
@@ -135,7 +132,8 @@ public sealed class AiQuotaCapsuleWindow : Window
     {
         _shell.Background = _transparent ? Brushes.Transparent : _opaqueFill;
         _shell.BorderBrush = _transparent ? Brushes.Transparent : _opaqueStroke;
-        _shell.Effect = _transparent ? _transparentShadow : null;
+        // 同外设胶囊：透明底不再对整棵子树施加 DropShadowEffect，避免内容被预栅格化后发虚。
+        _shell.Effect = null;
     }
 
     public void SetTransparentBackground(bool transparent)
@@ -143,6 +141,7 @@ public sealed class AiQuotaCapsuleWindow : Window
         if (_transparent == transparent) return;
         _transparent = transparent;
         ApplySurface();
+        UpdateQuotas(_quotas);
     }
 
     public void UpdateQuotas(List<ProviderQuota> quotas)
@@ -156,6 +155,7 @@ public sealed class AiQuotaCapsuleWindow : Window
             return;
         }
         _panel.Children.Clear();
+        bool darkInk = TaskbarCapsuleHost.UseDarkInk(_transparent);
         for (int i = 0; i < live.Count; i++)
         {
             var q = live[i];
@@ -169,31 +169,41 @@ public sealed class AiQuotaCapsuleWindow : Window
             logo.Margin = new Thickness(0, 0, 6, 0);
             chip.Children.Add(logo);
             bool low = q.Percent.HasValue && q.Percent.Value <= 20;
-            chip.Children.Add(new TextBlock
+            var headline = new TextBlock
             {
                 Text = q.Headline, FontSize = 13.5, FontWeight = FontWeights.SemiBold,
-                Foreground = q.IsStaleCache ? new SolidColorBrush(Color.FromRgb(168, 180, 202))
-                    : low ? new SolidColorBrush(Color.FromRgb(255, 180, 84)) : Brushes.White,
+                Foreground = q.IsStaleCache
+                    ? new SolidColorBrush(darkInk ? Color.FromRgb(71, 85, 105) : Color.FromRgb(168, 180, 202))
+                    : low ? new SolidColorBrush(darkInk ? Color.FromRgb(180, 83, 9) : Color.FromRgb(255, 180, 84))
+                    : new SolidColorBrush(darkInk ? Color.FromRgb(15, 23, 42) : Colors.White),
                 VerticalAlignment = VerticalAlignment.Center,
-            });
+            };
+            TextOptions.SetTextFormattingMode(headline, TextFormattingMode.Display);
+            chip.Children.Add(headline);
             if (q.IsStaleCache || !q.NetworkLive)
             {
-                chip.Children.Add(new TextBlock
+                var tag = new TextBlock
                 {
                     Text = q.IsStaleCache ? " 缓存" : " 本机", FontSize = 10.5,
-                    Foreground = new SolidColorBrush(Color.FromRgb(150, 162, 184)), VerticalAlignment = VerticalAlignment.Center,
-                });
+                    Foreground = new SolidColorBrush(darkInk ? Color.FromRgb(71, 85, 105) : Color.FromRgb(150, 162, 184)),
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                TextOptions.SetTextFormattingMode(tag, TextFormattingMode.Display);
+                chip.Children.Add(tag);
             }
             _panel.Children.Add(chip);
         }
         if (liveAll.Count > live.Count)
         {
-            _panel.Children.Add(new TextBlock
+            var more = new TextBlock
             {
                 Text = $"+{liveAll.Count - live.Count}", FontSize = 12.5, FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(Color.FromRgb(180, 192, 214)), VerticalAlignment = VerticalAlignment.Center,
+                Foreground = new SolidColorBrush(darkInk ? Color.FromRgb(51, 65, 85) : Color.FromRgb(180, 192, 214)),
+                VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(10, 0, 0, 0), ToolTip = "其余平台见悬停列表或打开 AI 额度页",
-            });
+            };
+            TextOptions.SetTextFormattingMode(more, TextFormattingMode.Display);
+            _panel.Children.Add(more);
         }
         UpdateTooltip();
         if (!IsVisible) Show();

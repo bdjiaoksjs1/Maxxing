@@ -24,6 +24,22 @@ public static class TaskbarCapsuleHost
 
     public static void Unregister(Window window) => Entries.RemoveAll(e => ReferenceEquals(e.Window, window));
 
+    /// <summary>当前 Windows 任务栏是否为浅色主题（决定透明胶囊应该用深色墨还是浅色墨）。</summary>
+    public static bool IsLightTaskbar()
+    {
+        try
+        {
+            object? value = Microsoft.Win32.Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "SystemUsesLightTheme", null);
+            return value is int i ? i != 0 : true;
+        }
+        catch { return true; }
+    }
+
+    /// <summary>透明胶囊叠在任务栏上时，是否需要改用深色前景（浅色任务栏 + 透明底）。</summary>
+    public static bool UseDarkInk(bool transparent) => transparent && IsLightTaskbar();
+
     public static void RepositionAll()
     {
         if (Entries.Count == 0) return;
