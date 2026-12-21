@@ -65,7 +65,7 @@ def patch_text(text: str) -> str:
     return text if text != original else original
 
 for path in list(root.rglob("*")):
-    if not path.is_file() or ".git" in path.parts:
+    if not path.is_file() or ".git" in path.parts or ".github" in path.parts:
         continue
     if path.suffix.lower() not in text_exts:
         continue
@@ -83,7 +83,7 @@ print(f"changed_files={changed}")
 bad_paths = []
 bad_texts = []
 for path in root.rglob("*"):
-    if ".git" in path.parts:
+    if ".git" in path.parts or ".github" in path.parts:
         continue
     rel = path.relative_to(root).as_posix()
     if old_en.lower() in rel.lower() or old_cn in rel:
