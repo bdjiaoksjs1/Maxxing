@@ -69,10 +69,20 @@ public static class AiQuotaService
 
     // ==================== 刷新入口 ====================
 
+    /// <summary>真正会用凭据联网查询额度的平台。所有显示 Key 输入框的平台都必须在这里。</summary>
+    public static readonly string[] LiveFetchIds =
+    {
+        "codex", "gemini", "doubao", "claude", "copilot", "cursor",
+        "kimi", "openrouter", "deepseek", "minimax", "zhipu", "grok",
+    };
+
+    public static bool HasLiveFetch(string id) =>
+        LiveFetchIds.Contains(id, StringComparer.OrdinalIgnoreCase);
+
     public static async Task<List<NetworkQuotaResult>> RefreshNetworkAsync(bool force, CancellationToken ct = default)
     {
         var cache = LoadCache();
-        if (!force && cache.Count > 0 && cache.All(c => DateTime.Now - c.FetchedAt < CacheTtl && c.FetchedAt <= DateTime.Now.AddMinutes(1)))
+        if (!force && cache.Count > 0 && cache.All(c => !c.IsStale && DateTime.Now - c.FetchedAt < CacheTtl && c.FetchedAt <= DateTime.Now.AddMinutes(1)))
             return cache;
 
         NetworkQuotaResult? Cached(string id) => cache.FirstOrDefault(c => c.Id == id && c.State == QuotaState.Ok);
@@ -86,6 +96,10 @@ public static class AiQuotaService
             FetchCursorAsync(Cached("cursor"), ct),
             FetchKimiAsync(Cached("kimi"), ct),
             FetchOpenRouterAsync(Cached("openrouter"), ct),
+            FetchDeepSeekAsync(Cached("deepseek"), ct),
+            FetchMinimaxAsync(Cached("minimax"), ct),
+            FetchZhipuAsync(Cached("zhipu"), ct),
+            FetchGrokAsync(Cached("grok"), ct),
         };
         var results = (await Task.WhenAll(tasks)).ToList();
         SaveCache(results);
@@ -102,11 +116,14 @@ public static class AiQuotaService
         Id = id, FetchedAt = DateTime.Now, State = QuotaState.NotConfigured, StatusText = status, Hint = hint,
     };
 
-    private static NetworkQuotaResult WithCache(NetworkQuotaResult cached, DateTime now, string reason)
+    internal static NetworkQuotaResult WithCache(NetworkQuotaResult cached, DateTime now, string reason)
     {
         var copy = JsonSerializer.Deserialize<NetworkQuotaResult>(JsonSerializer.Serialize(cached, JsonOpt), JsonOpt)!;
-        copy.FetchedAt = now;
-        copy.Hint = $"暂时无法刷新：{reason}（显示 {cached.FetchedAt:HH:mm} 的缓存）";
+        // 保留原始抓取时间，绝不把旧缓存改写成“刚刚更新”；界面据此显示真实的缓存时刻。
+        copy.FetchedAt = cached.FetchedAt;
+        copy.IsStale = copy.State == QuotaState.Ok;
+        if (copy.State == QuotaState.Ok) copy.StatusText = "缓存";
+        copy.Hint = $"暂时无法刷新：{reason}（显示 {cached.FetchedAt:MM-dd HH:mm} 的缓存）";
         return copy;
     }
 
@@ -577,6 +594,8 @@ public static class AiQuotaService
         }
 
         // 方式 B：ARK_API_KEY 请求头探测（优先使用本机手动配置的 Key，其次环境变量）
+        bool explicitKey = (AiQuotaConfig.Get("doubao")?.ApiKey?.Trim() ?? "").Length > 0;
+        bool unauthorized = false, keyValidNoPlan = false;
         string apiKey = AiQuotaConfig.ApiKeyFor("doubao", "ARK_API_KEY", "ARK_CODING_API_KEY");
         if (apiKey.Length > 0)
         {
@@ -607,6 +626,28 @@ public static class AiQuotaService
                     }
                     notes.Add("当前 ARK_API_KEY 没有返回请求额度（不是 Coding Plan Key）");
                 }
+                else if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized || resp.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                {
+                    unauthorized = true;
+                    notes.Add("方舟 API Key 无效或已过期");
+                }
+                else if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    // 404 多半是 Key 可用但没开 Coding Plan / 探测模型不可用，再用 models 接口确认 Key 本身是否有效。
+                    try
+                    {
+                        using var mreq = new HttpRequestMessage(HttpMethod.Get, "https://ark.cn-beijing.volces.com/api/coding/v3/models");
+                        mreq.Headers.TryAddWithoutValidation("Authorization", "Bearer " + apiKey);
+                        using var mresp = await Http.SendAsync(mreq, ct);
+                        if (mresp.IsSuccessStatusCode)
+                        {
+                            keyValidNoPlan = true;
+                            notes.Add("方舟 API Key 可用，但当前账号未开通 Coding Plan 或探测模型不支持套餐额度");
+                        }
+                        else notes.Add($"ARK_API_KEY 返回 HTTP {(int)resp.StatusCode}");
+                    }
+                    catch { notes.Add("ARK_API_KEY 返回 HTTP 404"); }
+                }
                 else
                 {
                     notes.Add($"ARK_API_KEY 返回 HTTP {(int)resp.StatusCode}");
@@ -619,8 +660,12 @@ public static class AiQuotaService
         }
 
         if (cached != null && notes.Count > 0) return WithCache(cached, DateTime.Now, notes[0]);
-        string hint = notes.Count > 0
-            ? string.Join("；", notes.Distinct()) + "。点击此卡片填写方舟 API Key，或安装并登录 arkcli（arkcli auth login）"
+        string detail = string.Join("；", notes.Distinct());
+        if (explicitKey && detail.Length > 0)
+            return Failed(id, unauthorized ? "未授权" : (keyValidNoPlan ? "无套餐额度" : "检测失败"),
+                detail + "。请确认填写的是火山方舟 Coding Plan 的 ARK_API_KEY，或安装并登录 arkcli 读取套餐额度");
+        string hint = detail.Length > 0
+            ? detail + "。点击此卡片填写方舟 API Key，或安装并登录 arkcli（arkcli auth login）"
             : "点击此卡片填写方舟 Coding Plan 的 ARK_API_KEY，或安装并登录 arkcli（arkcli auth login）；也可以继续用手动记账";
         return Offline(id, "未配置", hint);
     }
@@ -1297,6 +1342,475 @@ public static class AiQuotaService
         return res;
     }
 
+    // ==================== DeepSeek ====================
+
+    private static async Task<NetworkQuotaResult> FetchDeepSeekAsync(NetworkQuotaResult? cached, CancellationToken ct)
+    {
+        const string id = "deepseek";
+        string key = AiQuotaConfig.ApiKeyFor("deepseek", "DEEPSEEK_API_KEY");
+        if (key.Length == 0)
+            return Offline(id, "未配置", "填写 DeepSeek API Key 后读取官方余额；也可以使用 DeepSeek Harness 读取本机缓存");
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.deepseek.com/user/balance");
+            req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
+            req.Headers.TryAddWithoutValidation("Accept", "application/json");
+            using var resp = await Http.SendAsync(req, ct);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized || resp.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                return cached != null ? WithCache(cached, DateTime.Now, "Key 无效") : Failed(id, "未授权", "DeepSeek API Key 无效，点击此平台重新填写");
+            if (!resp.IsSuccessStatusCode)
+                return cached != null ? WithCache(cached, DateTime.Now, $"HTTP {(int)resp.StatusCode}") : Failed(id, "接口错误", $"DeepSeek 接口返回 HTTP {(int)resp.StatusCode}，稍后会自动重试");
+            var res = ParseDeepSeekBalance(body);
+            res.FetchedAt = DateTime.Now;
+            return res;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return cached != null ? WithCache(cached, DateTime.Now, Short(ex.Message)) : Failed(id, "网络不可用", "暂时连不上 DeepSeek，稍后会自动重试：" + Short(ex.Message));
+        }
+    }
+
+    public static NetworkQuotaResult ParseDeepSeekBalance(string json)
+    {
+        var res = new NetworkQuotaResult
+        {
+            Id = "deepseek", FetchedAt = DateTime.Now, State = QuotaState.Ok, StatusText = "实时",
+            DetailLine = "DeepSeek 官方余额接口",
+        };
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        JsonElement? picked = null;
+        if (root.TryGetProperty("balance_infos", out var infos) && infos.ValueKind == JsonValueKind.Array)
+        {
+            JsonElement? usd = null;
+            foreach (var info in infos.EnumerateArray())
+            {
+                if (info.ValueKind != JsonValueKind.Object) continue;
+                string cur = Str(info, "currency");
+                if (cur.Equals("CNY", StringComparison.OrdinalIgnoreCase)) { picked = info; break; }
+                if (cur.Equals("USD", StringComparison.OrdinalIgnoreCase)) usd = info;
+            }
+            picked ??= usd;
+        }
+        if (!picked.HasValue)
+        {
+            res.State = QuotaState.NotConfigured; res.StatusText = "无余额数据";
+            res.Hint = "DeepSeek 接口没有返回 balance_infos";
+            return res;
+        }
+        var infoEl = picked.Value;
+        double? total = Num(infoEl, "total_balance");
+        if (!total.HasValue)
+        {
+            res.State = QuotaState.NotConfigured; res.StatusText = "无余额数据";
+            res.Hint = "DeepSeek 接口没有返回可用余额";
+            return res;
+        }
+        string currency = Str(infoEl, "currency");
+        string symbol = currency.Equals("USD", StringComparison.OrdinalIgnoreCase) ? "$" : "¥";
+        bool available = !root.TryGetProperty("is_available", out var av) || av.ValueKind != JsonValueKind.False;
+        res.Headline = $"{symbol}{total.Value:0.00}";
+        res.HeadlineLabel = "余额";
+        if (!available)
+        {
+            res.StatusText = "余额不足";
+            res.DetailLine += " · 当前账户已不可调用";
+        }
+        res.Windows.Add(new QuotaWindow { Label = "账户余额", HasPercent = false, Detail = $"{symbol}{total.Value:0.00}" });
+        if (Num(infoEl, "granted_balance") is double granted)
+            res.Windows.Add(new QuotaWindow { Label = "赠金余额", HasPercent = false, Detail = $"{symbol}{granted:0.00}" });
+        if (Num(infoEl, "topped_up_balance") is double toppedUp)
+            res.Windows.Add(new QuotaWindow { Label = "充值余额", HasPercent = false, Detail = $"{symbol}{toppedUp:0.00}" });
+        return res;
+    }
+
+    // ==================== MiniMax ====================
+
+    private static async Task<NetworkQuotaResult> FetchMinimaxAsync(NetworkQuotaResult? cached, CancellationToken ct)
+    {
+        const string id = "minimax";
+        string key = AiQuotaConfig.ApiKeyFor("minimax", "MINIMAX_API_KEY");
+        if (key.Length == 0)
+            return Offline(id, "未配置", "点击此卡片粘贴 MiniMax API Key 后查询套餐额度或账户余额");
+
+        string[] roots = { "https://api.minimaxi.com", "https://api.minimax.io" };
+        string lastNote = "";
+        bool unauthorized = false, networkFailed = false;
+        foreach (string root in roots)
+        {
+            try
+            {
+                // 1) Token Plan / Coding Plan 额度
+                using (var req = new HttpRequestMessage(HttpMethod.Get, root + "/v1/token_plan/remains"))
+                {
+                    req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
+                    req.Headers.TryAddWithoutValidation("Accept", "application/json");
+                    using var resp = await Http.SendAsync(req, ct);
+                    string body = await resp.Content.ReadAsStringAsync(ct);
+                    if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized || resp.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                    {
+                        unauthorized = true;
+                    }
+                    else if (resp.IsSuccessStatusCode)
+                    {
+                        string statusMsg = ApiStatusMessage(body);
+                        if (statusMsg.Length == 0)
+                        {
+                            var res = ParseMinimaxPlan(body);
+                            if (res.State == QuotaState.Ok) { res.FetchedAt = DateTime.Now; return res; }
+                            if (res.Hint.Length > 0) lastNote = res.Hint;
+                        }
+                        else
+                        {
+                            lastNote = statusMsg;
+                            if (IsAuthFailureBody(body)) unauthorized = true;
+                        }
+                    }
+                    else
+                    {
+                        lastNote = $"HTTP {(int)resp.StatusCode}";
+                    }
+                }
+
+                // 2) 按量计费 Key：回退查询账户余额
+                using (var req2 = new HttpRequestMessage(HttpMethod.Get, root + "/account/query_balance"))
+                {
+                    req2.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
+                    req2.Headers.TryAddWithoutValidation("Accept", "application/json");
+                    using var resp2 = await Http.SendAsync(req2, ct);
+                    string body2 = await resp2.Content.ReadAsStringAsync(ct);
+                    if (resp2.StatusCode == System.Net.HttpStatusCode.Unauthorized || resp2.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                    {
+                        unauthorized = true;
+                    }
+                    else if (resp2.IsSuccessStatusCode)
+                    {
+                        string statusMsg = ApiStatusMessage(body2);
+                        if (statusMsg.Length == 0)
+                        {
+                            var res = ParseMinimaxBalance(body2, root.Contains(".io", StringComparison.OrdinalIgnoreCase) ? "$" : "¥");
+                            if (res.State == QuotaState.Ok) { res.FetchedAt = DateTime.Now; return res; }
+                            if (res.Hint.Length > 0) lastNote = res.Hint;
+                        }
+                        else
+                        {
+                            lastNote = statusMsg;
+                            if (IsAuthFailureBody(body2)) unauthorized = true;
+                        }
+                    }
+                    else if (lastNote.Length == 0)
+                    {
+                        lastNote = $"HTTP {(int)resp2.StatusCode}";
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                networkFailed = true;
+                lastNote = Short(ex.Message);
+            }
+        }
+        if (unauthorized)
+            return cached != null ? WithCache(cached, DateTime.Now, "Key 无效") : Failed(id, "未授权", "MiniMax API Key 无效，点击此平台重新填写");
+        if (cached != null) return WithCache(cached, DateTime.Now, lastNote.Length > 0 ? lastNote : "网络不可用");
+        if (networkFailed)
+            return Failed(id, "网络不可用", "暂时连不上 MiniMax，稍后会自动重试：" + lastNote);
+        return Failed(id, "无额度数据", lastNote.Length > 0 && lastNote != "HTTP 404"
+            ? "未能读取 MiniMax 套餐额度或余额：" + lastNote
+            : "该 Key 没有返回 MiniMax 套餐额度或账户余额，请确认它属于 Token Plan 或按量计费 API Key");
+    }
+
+    public static NetworkQuotaResult ParseMinimaxPlan(string json)
+    {
+        var res = new NetworkQuotaResult
+        {
+            Id = "minimax", FetchedAt = DateTime.Now, State = QuotaState.Ok, StatusText = "实时",
+            Plan = "Token Plan", DetailLine = "MiniMax Token Plan 官方额度",
+        };
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (!root.TryGetProperty("model_remains", out var arr) || arr.ValueKind != JsonValueKind.Array)
+        {
+            res.State = QuotaState.NotConfigured; res.StatusText = "无额度数据";
+            res.Hint = ApiStatusMessage(json);
+            if (res.Hint.Length == 0) res.Hint = "MiniMax 接口没有返回 model_remains";
+            return res;
+        }
+        JsonElement? picked = null;
+        foreach (var item in arr.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object) continue;
+            string name = Str(item, "model_name");
+            if (name.Equals("video", StringComparison.OrdinalIgnoreCase)) continue;
+            if (name.Length == 0 || name.Equals("general", StringComparison.OrdinalIgnoreCase)) { picked = item; break; }
+            picked ??= item;
+        }
+        if (!picked.HasValue)
+        {
+            res.State = QuotaState.NotConfigured; res.StatusText = "无额度数据"; res.Hint = "MiniMax 接口没有返回可识别的额度条目";
+            return res;
+        }
+        var el = picked.Value;
+        double? intervalRemain = PercentFromRemaining(el, "current_interval_remaining_percent", "current_interval_total_count", "current_interval_usage_count");
+        double? weeklyRemain = PercentFromRemaining(el, "current_weekly_remaining_percent", "current_weekly_total_count", "current_weekly_usage_count");
+        DateTime? intervalReset = TimestampField(el, "end_time");
+        DateTime? weeklyReset = TimestampField(el, "weekly_end_time");
+        if (intervalRemain.HasValue)
+        {
+            double remain = Math.Clamp(intervalRemain.Value, 0, 100);
+            res.Windows.Add(new QuotaWindow { Label = "5 小时", HasPercent = true, RemainingPercent = remain, UsedPercent = 100 - remain, ResetAt = intervalReset });
+        }
+        if (weeklyRemain.HasValue)
+        {
+            double remain = Math.Clamp(weeklyRemain.Value, 0, 100);
+            res.Windows.Add(new QuotaWindow { Label = "每周", HasPercent = true, RemainingPercent = remain, UsedPercent = 100 - remain, ResetAt = weeklyReset });
+        }
+        if (res.Windows.Count == 0)
+        {
+            res.State = QuotaState.NotConfigured; res.StatusText = "无额度数据"; res.Hint = "MiniMax 接口没有返回可识别的剩余百分比";
+            return res;
+        }
+        var primary = res.Windows.FirstOrDefault(w => w.Label == "5 小时") ?? res.Windows[0];
+        res.Headline = $"{primary.RemainingPercent:0.#}%";
+        res.HeadlineLabel = "剩余";
+        res.Percent = primary.RemainingPercent;
+        return res;
+    }
+
+    public static NetworkQuotaResult ParseMinimaxBalance(string json, string fallbackSymbol = "¥")
+    {
+        var res = new NetworkQuotaResult
+        {
+            Id = "minimax", FetchedAt = DateTime.Now, State = QuotaState.Ok, StatusText = "实时",
+            DetailLine = "MiniMax 开放平台账户余额",
+        };
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        double? balance = FindNumber(root, "available_amount") ?? FindNumber(root, "total_balance") ?? FindNumber(root, "balance");
+        if (!balance.HasValue)
+        {
+            res.State = QuotaState.NotConfigured; res.StatusText = "无额度数据"; res.Hint = "MiniMax 余额接口没有返回可用余额";
+            return res;
+        }
+        string cur = FindString(root, "currency");
+        string symbol = cur.Equals("USD", StringComparison.OrdinalIgnoreCase) ? "$" : (cur.Equals("CNY", StringComparison.OrdinalIgnoreCase) ? "¥" : fallbackSymbol);
+        res.Headline = $"{symbol}{balance.Value:0.00}";
+        res.HeadlineLabel = "余额";
+        res.Windows.Add(new QuotaWindow { Label = "账户余额", HasPercent = false, Detail = $"{symbol}{balance.Value:0.00}" });
+        if (FindNumber(root, "cash_balance") is double cash)
+            res.Windows.Add(new QuotaWindow { Label = "现金余额", HasPercent = false, Detail = $"{symbol}{cash:0.00}" });
+        if (FindNumber(root, "voucher_balance") is double voucher)
+            res.Windows.Add(new QuotaWindow { Label = "代金券", HasPercent = false, Detail = $"{symbol}{voucher:0.00}" });
+        return res;
+    }
+
+    // ==================== 智谱 GLM ====================
+
+    private static async Task<NetworkQuotaResult> FetchZhipuAsync(NetworkQuotaResult? cached, CancellationToken ct)
+    {
+        const string id = "zhipu";
+        string key = AiQuotaConfig.ApiKeyFor("zhipu", "ZHIPU_API_KEY", "ZAI_API_KEY", "BIGMODEL_API_KEY");
+        if (key.Length == 0)
+            return Offline(id, "未配置", "点击此卡片粘贴智谱 API Key 后查询 GLM Coding Plan 额度");
+
+        string[] bases = { "https://open.bigmodel.cn", "https://api.z.ai" };
+        bool unauthorized = false, networkFailed = false;
+        string lastNote = "";
+        foreach (string baseUrl in bases)
+        {
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, baseUrl + "/api/monitor/usage/quota/limit");
+                // 智谱额度接口要求 Authorization 直接放 Key，不能加 Bearer 前缀。
+                req.Headers.TryAddWithoutValidation("Authorization", key);
+                req.Headers.TryAddWithoutValidation("Accept", "application/json");
+                using var resp = await Http.SendAsync(req, ct);
+                string body = await resp.Content.ReadAsStringAsync(ct);
+                if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized || resp.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                {
+                    unauthorized = true;
+                    continue;
+                }
+                if (!resp.IsSuccessStatusCode)
+                {
+                    lastNote = $"HTTP {(int)resp.StatusCode}";
+                    continue;
+                }
+                string apiMsg = ApiStatusMessage(body);
+                if (apiMsg.Length > 0)
+                {
+                    lastNote = apiMsg;
+                    if (IsAuthFailureBody(body)) unauthorized = true;
+                    continue;
+                }
+                var res = ParseZhipuQuota(body);
+                if (res.State == QuotaState.Ok) { res.FetchedAt = DateTime.Now; return res; }
+                lastNote = res.Hint;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                networkFailed = true;
+                lastNote = Short(ex.Message);
+            }
+        }
+        if (unauthorized)
+            return cached != null ? WithCache(cached, DateTime.Now, "Key 无效") : Failed(id, "未授权", "智谱 API Key 无效，点击此平台重新填写");
+        if (cached != null) return WithCache(cached, DateTime.Now, lastNote.Length > 0 ? lastNote : "网络不可用");
+        if (networkFailed && lastNote.Length == 0)
+            return Failed(id, "网络不可用", "暂时连不上智谱额度接口，稍后会自动重试");
+        return Failed(id, "无额度数据", lastNote.Length > 0
+            ? "未能读取智谱 Coding Plan 额度：" + lastNote
+            : "该 Key 没有返回 GLM Coding Plan 额度，请确认已订阅 Coding Plan 且使用的是套餐 API Key");
+    }
+
+    public static NetworkQuotaResult ParseZhipuQuota(string json)
+    {
+        var res = new NetworkQuotaResult
+        {
+            Id = "zhipu", FetchedAt = DateTime.Now, State = QuotaState.Ok, StatusText = "实时",
+            DetailLine = "智谱 GLM Coding Plan 官方额度",
+        };
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var data = root.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object ? d : root;
+        string level = Str(data, "level");
+        if (level.Length > 0) res.Plan = level.ToUpperInvariant() switch
+        {
+            "LITE" => "Coding Plan · Lite", "PRO" => "Coding Plan · Pro", "MAX" => "Coding Plan · Max",
+            _ => "Coding Plan · " + level,
+        };
+        if (data.TryGetProperty("limits", out var limits) && limits.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in limits.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                string type = Str(item, "type");
+                string label = type.Contains("TIME", StringComparison.OrdinalIgnoreCase) || type.Contains("MCP", StringComparison.OrdinalIgnoreCase)
+                    ? (Num(item, "unit") == 5 ? "MCP 月度" : "工具额度")
+                    : Num(item, "unit") switch { 3 => "5 小时", 6 => "每周", _ => type.Length > 0 ? type : "额度" };
+                double? used = Num(item, "percentage");
+                if (!used.HasValue)
+                {
+                    double? total = Num(item, "usage");
+                    double? cur = Num(item, "currentValue");
+                    if (total.HasValue && total.Value > 0 && cur.HasValue) used = cur.Value / total.Value * 100;
+                }
+                if (!used.HasValue && Num(item, "remaining") is double remVal && Num(item, "usage") is double totVal && totVal > 0)
+                    used = (totVal - remVal) / totVal * 100;
+                if (!used.HasValue && label == "工具额度") continue;
+                DateTime? resetAt = TimestampField(item, "nextResetTime");
+                double clamped = Math.Clamp(used ?? 0, 0, 100);
+                string detail = "";
+                if (Num(item, "currentValue") is double cv && Num(item, "usage") is double uv && uv > 0)
+                    detail = $"{cv:0.#} / {uv:0.#}";
+                else if (Num(item, "remaining") is double rv && Num(item, "usage") is double uv2 && uv2 > 0)
+                    detail = $"剩余 {rv:0.#} / {uv2:0.#}";
+                res.Windows.Add(new QuotaWindow
+                {
+                    Label = label, HasPercent = true, RemainingPercent = 100 - clamped, UsedPercent = clamped,
+                    ResetAt = resetAt, Detail = detail,
+                });
+            }
+        }
+        if (res.Windows.Count == 0)
+        {
+            res.State = QuotaState.NotConfigured; res.StatusText = "无额度数据";
+            res.Hint = "该 Key 没有返回 GLM Coding Plan 额度（可能未订阅 Coding Plan，或使用的是普通按量 Key）";
+            return res;
+        }
+        var primary = res.Windows.FirstOrDefault(w => w.Label == "5 小时") ?? res.Windows[0];
+        res.Headline = $"{primary.RemainingPercent:0.#}%";
+        res.HeadlineLabel = "剩余";
+        res.Percent = primary.RemainingPercent;
+        return res;
+    }
+
+    // ==================== xAI Grok ====================
+
+    private static async Task<NetworkQuotaResult> FetchGrokAsync(NetworkQuotaResult? cached, CancellationToken ct)
+    {
+        const string id = "grok";
+        string key = AiQuotaConfig.ApiKeyFor("grok", "XAI_MANAGEMENT_KEY", "XAI_API_KEY", "GROK_API_KEY");
+        if (key.Length == 0)
+            return Offline(id, "未配置", "需要 xAI Management Key 与 Team ID 才能查询 Grok 余额");
+        string team = AiQuotaConfig.ExtraFor("grok");
+        if (team.Length == 0) team = FirstEnv("XAI_TEAM_ID", "GROK_TEAM_ID");
+        try
+        {
+            if (team.Length == 0)
+            {
+                using var vreq = new HttpRequestMessage(HttpMethod.Get, "https://management-api.x.ai/auth/management-keys/validation");
+                vreq.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
+                vreq.Headers.TryAddWithoutValidation("Accept", "application/json");
+                using var vresp = await Http.SendAsync(vreq, ct);
+                string vbody = await vresp.Content.ReadAsStringAsync(ct);
+                if (vresp.StatusCode == System.Net.HttpStatusCode.Unauthorized || vresp.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                    return cached != null ? WithCache(cached, DateTime.Now, "Management Key 无效") : Failed(id, "未授权", "xAI Management Key 无效，点击此平台重新填写");
+                if (vresp.IsSuccessStatusCode)
+                {
+                    try
+                    {
+                        using var vdoc = JsonDocument.Parse(vbody);
+                        team = Str(vdoc.RootElement, "teamId");
+                        if (team.Length == 0) team = Str(vdoc.RootElement, "team_id");
+                        if (team.Length == 0 && Str(vdoc.RootElement, "scope").Equals("team", StringComparison.OrdinalIgnoreCase))
+                            team = Str(vdoc.RootElement, "scopeId");
+                    }
+                    catch { }
+                }
+            }
+            if (team.Length == 0)
+                return cached != null ? WithCache(cached, DateTime.Now, "缺少 Team ID") : Failed(id, "需要 Team ID", "请填写 xAI Console → Team Settings 里的 Team ID 后再保存");
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"https://management-api.x.ai/v1/billing/teams/{Uri.EscapeDataString(team)}/prepaid/balance");
+            req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
+            req.Headers.TryAddWithoutValidation("Accept", "application/json");
+            using var resp = await Http.SendAsync(req, ct);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized || resp.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                return cached != null ? WithCache(cached, DateTime.Now, "未授权") : Failed(id, "未授权", "xAI Management Key 无效或缺少 BillingRead 权限");
+            if (!resp.IsSuccessStatusCode)
+                return cached != null ? WithCache(cached, DateTime.Now, $"HTTP {(int)resp.StatusCode}") : Failed(id, "接口错误", $"xAI 接口返回 HTTP {(int)resp.StatusCode}，请确认 Team ID 与密钥权限");
+            var res = ParseGrokBalance(body);
+            res.FetchedAt = DateTime.Now;
+            return res;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return cached != null ? WithCache(cached, DateTime.Now, Short(ex.Message)) : Failed(id, "网络不可用", "暂时连不上 xAI Management API（需要能访问 management-api.x.ai 的网络环境）：" + Short(ex.Message));
+        }
+    }
+
+    public static NetworkQuotaResult ParseGrokBalance(string json)
+    {
+        var res = new NetworkQuotaResult
+        {
+            Id = "grok", FetchedAt = DateTime.Now, State = QuotaState.Ok, StatusText = "实时",
+            DetailLine = "xAI 预付余额（Management API）",
+        };
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        double? cents = null;
+        if (root.TryGetProperty("total", out var totalEl))
+        {
+            if (totalEl.ValueKind == JsonValueKind.Object) cents = Num(totalEl, "val");
+            else if (totalEl.ValueKind == JsonValueKind.Number && totalEl.TryGetDouble(out double tv)) cents = tv;
+        }
+        cents ??= FindNumber(root, "val");
+        if (!cents.HasValue)
+        {
+            res.State = QuotaState.NotConfigured; res.StatusText = "无余额数据";
+            res.Hint = "xAI 余额接口没有返回 total.val";
+            return res;
+        }
+        // xAI 的 total.val 是带符号的美元分；按官方预付账本示例，-2433 表示余额 $24.33。
+        double dollars = -cents.Value / 100.0;
+        res.Headline = dollars < 0 ? $"-${Math.Abs(dollars):0.00}" : $"${dollars:0.00}";
+        res.HeadlineLabel = "余额";
+        res.Windows.Add(new QuotaWindow { Label = "预付余额", HasPercent = false, Detail = res.Headline });
+        return res;
+    }
+
     private static DateTime? ParseIso(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;
@@ -1317,10 +1831,10 @@ public static class AiQuotaService
         new("cursor", "Cursor", "Cursor", "Cu", "\uE8F1", "#111318", "#ECEEF4", "打开 Cursor 并登录账号后自动读取"),
         new("kimi", "Kimi", "Kimi", "K", "\uE774", "#1C1C1E", "#ECECF0", "设置 MOONSHOT_API_KEY 或 KIMI_API_KEY 后自动读取余额"),
         new("openrouter", "OpenRouter", "OpenRouter", "OR", "\uE774", "#0F172A", "#E9EEF7", "设置 OPENROUTER_API_KEY 后自动读取额度与余额"),
-        new("qwen", "通义千问", "通义", "Q", "\uE8F1", "#615CED", "#EEECFF", "通义千问个人额度暂无公开接口，可在阿里云百炼控制台查看用量"),
-        new("zhipu", "智谱 GLM", "智谱", "Z", "\uE8F1", "#3B5BFF", "#E9EDFF", "智谱 GLM 额度请在 open.bigmodel.cn 的编码套餐页查看"),
-        new("minimax", "MiniMax", "MiniMax", "M", "\uE8F1", "#FF5A4F", "#FFECE9", "MiniMax 额度请在开放平台控制台查看"),
-        new("grok", "Grok", "Grok", "G", "\uE774", "#111111", "#ECECEC", "Grok 额度请在 xAI 控制台查看"),
+        new("qwen", "通义千问", "通义", "Q", "\uE8F1", "#615CED", "#EEECFF", "百炼 API Key 没有公开的余额/额度查询接口，请在阿里云百炼控制台查看用量"),
+        new("zhipu", "智谱 GLM", "智谱", "Z", "\uE8F1", "#3B5BFF", "#E9EDFF", "点击此卡片粘贴智谱 API Key 查询 GLM Coding Plan 额度"),
+        new("minimax", "MiniMax", "MiniMax", "M", "\uE8F1", "#FF5A4F", "#FFECE9", "点击此卡片粘贴 MiniMax API Key 查询 Token Plan 额度或账户余额"),
+        new("grok", "Grok", "Grok", "G", "\uE774", "#111111", "#ECECEC", "需要 xAI Management Key 与 Team ID 才能查询余额"),
         new("windsurf", "Windsurf", "Windsurf", "W", "\uE774", "#0FB5A5", "#E3F8F5", "Windsurf 额度请在客户端内查看"),
         new("trae", "TRAE CN", "TRAE", "T", "\uE8F1", "#FF3D81", "#FFE9F0", "TRAE CN 额度请在客户端内查看"),
         new("qoder", "Qoder", "Qoder", "Qd", "\uE8F1", "#2B4DFF", "#E9EDFF", "Qoder 额度请在客户端内查看"),
@@ -1337,7 +1851,10 @@ public static class AiQuotaService
         {
             q.StatusText = "已配置";
             var extra = AiQuotaConfig.ExtraFor(q.Id);
-            q.Hint = extra.Length > 0 ? $"已配置（{extra}）。实际用量请在对应客户端或控制台查看；点击可修改" : "已配置。实际用量请在对应客户端或控制台查看；点击可修改";
+            bool noteOnly = AiQuotaConfig.Guide(q.Id)?.IsNoteOnly == true;
+            q.Hint = noteOnly
+                ? (extra.Length > 0 ? $"已记录备注（{extra}），仅用于标记已配置，不会联网检测；实际用量请在客户端或控制台查看；点击可修改" : "已记录备注，仅用于标记已配置，不会联网检测；实际用量请在客户端或控制台查看；点击可修改")
+                : (extra.Length > 0 ? $"已配置（{extra}）。实际用量请在对应客户端或控制台查看；点击可修改" : "已配置。实际用量请在对应客户端或控制台查看；点击可修改");
             return;
         }
         string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -1429,7 +1946,7 @@ public static class AiQuotaService
             decimal rem = snap.WorkBuddyBalanceRemaining.Value;
             decimal? total = snap.WorkBuddyBalanceTotal;
             wb.State = QuotaState.Ok;
-            wb.StatusText = "实时";
+            wb.StatusText = "本地缓存";
             if (total.HasValue && total.Value > 0)
             {
                 double pct = Math.Clamp((double)(rem / total.Value * 100m), 0, 100);
@@ -1466,16 +1983,8 @@ public static class AiQuotaService
             else
             {
                 wb.State = QuotaState.NotConfigured;
-                if (AiQuotaConfig.IsConfigured("workbuddy"))
-                {
-                    wb.StatusText = "已配置";
-                    wb.Hint = "已连接本机 WorkBuddy，暂未读到会话数据；点击可修改数据目录";
-                }
-                else
-                {
-                    wb.StatusText = "未配置";
-                    wb.Hint = "点击此平台连接本机 WorkBuddy（" + AiUsageService.WorkBuddyDbPath + "）";
-                }
+                wb.StatusText = "未配置";
+                wb.Hint = "点击此平台连接本机 WorkBuddy（" + AiUsageService.WorkBuddyDbPath + "）";
             }
         }
         if (wb.State == QuotaState.Ok)
@@ -1487,19 +1996,32 @@ public static class AiQuotaService
         }
         quotas.Add(wb);
 
-        // ---------- DeepSeek Harness ----------
+        // ---------- DeepSeek（官方余额接口优先，其次 DeepSeek Harness 本地缓存） ----------
         var ds = new ProviderQuota
         {
-            Id = "deepseek", Name = "DeepSeek Harness", ShortName = "DS", Badge = "D", Glyph = "\uE774",
+            Id = "deepseek", Name = "DeepSeek", ShortName = "DS", Badge = "D", Glyph = "\uE774",
             AccentHex = "#4D6BFE", SoftHex = "#EAF0FF",
         };
         var dsToday = AiUsageMath.DeepSeekSum(snap.DeepSeekSessions, today);
         var dsWeek = AiUsageMath.DeepSeekSum(snap.DeepSeekSessions, week);
         var dsAll = AiUsageMath.DeepSeekSum(snap.DeepSeekSessions);
-        if (snap.DeepSeekSessions.Count > 0 || snap.DeepSeekBalanceCny.HasValue)
+        var dsNet = network.FirstOrDefault(n => n.Id == "deepseek");
+        if (dsNet != null && dsNet.State == QuotaState.Error && dsNet.Hint.Length > 0)
+            AppLog.Info("AI 额度：DeepSeek 官方余额接口检测失败 - " + dsNet.Hint);
+        if (dsNet != null && dsNet.State == QuotaState.Ok)
+        {
+            CopyNetwork(ds, dsNet);
+            if (snap.DeepSeekSessions.Count > 0)
+            {
+                ds.Windows.Add(new QuotaWindow { Label = "今日用量", HasPercent = false, Detail = $"{AiUsageMath.FormatTokens(dsToday.Total)} tokens（输入 {AiUsageMath.FormatTokens(dsToday.Input)} · 输出 {AiUsageMath.FormatTokens(dsToday.Output)}）" });
+                ds.Windows.Add(new QuotaWindow { Label = "本周用量", HasPercent = false, Detail = $"{AiUsageMath.FormatTokens(dsWeek.Total)} tokens" });
+                ds.Windows.Add(new QuotaWindow { Label = "累计用量", HasPercent = false, Detail = $"{AiUsageMath.FormatTokens(dsAll.Total)} tokens · 估算 ${dsAll.Cost:0.####}" });
+            }
+        }
+        else if (snap.DeepSeekSessions.Count > 0 || snap.DeepSeekBalanceCny.HasValue)
         {
             ds.State = QuotaState.Ok;
-            ds.StatusText = "实时";
+            ds.StatusText = "本地缓存";
             if (snap.DeepSeekBalanceCny.HasValue)
             {
                 ds.Headline = $"¥{snap.DeepSeekBalanceCny.Value:0.00}";
@@ -1517,19 +2039,26 @@ public static class AiQuotaService
             ds.Windows.Add(new QuotaWindow { Label = "本周用量", HasPercent = false, Detail = $"{AiUsageMath.FormatTokens(dsWeek.Total)} tokens" });
             ds.Windows.Add(new QuotaWindow { Label = "累计用量", HasPercent = false, Detail = $"{AiUsageMath.FormatTokens(dsAll.Total)} tokens · 估算 ${dsAll.Cost:0.####}" });
             ds.UpdatedAt = now;
+            if (dsNet != null && dsNet.Hint.Length > 0) ds.Hint = dsNet.Hint;
         }
         else
         {
             ds.State = QuotaState.NotConfigured;
-            if (AiQuotaConfig.IsConfigured("deepseek"))
+            if (dsNet != null && dsNet.State == QuotaState.Error)
+            {
+                ds.State = QuotaState.Error;
+                ds.StatusText = dsNet.StatusText;
+                ds.Hint = dsNet.Hint;
+            }
+            else if (AiQuotaConfig.IsConfigured("deepseek"))
             {
                 ds.StatusText = "已配置";
-                ds.Hint = "已连接本机 DeepSeek Harness，暂未读到会话数据；点击可修改数据目录";
+                ds.Hint = "已连接本机 DeepSeek Harness（或已保存 API Key），暂未读到余额数据；点击可修改";
             }
             else
             {
                 ds.StatusText = "未配置";
-                ds.Hint = "点击此平台连接本机 DeepSeek Harness（" + AiUsageService.DeepSeekSessionsDir + "）";
+                ds.Hint = "点击此平台填写 DeepSeek API Key 查询官方余额，或连接本机 DeepSeek Harness";
             }
         }
         quotas.Add(ds);
@@ -1582,6 +2111,8 @@ public static class AiQuotaService
     private static void CopyNetwork(ProviderQuota q, NetworkQuotaResult n)
     {
         q.State = n.State;
+        q.NetworkLive = true;
+        q.IsStaleCache = n.IsStale;
         q.StatusText = n.StatusText;
         q.Headline = n.Headline;
         q.HeadlineLabel = n.HeadlineLabel;
@@ -1608,6 +2139,149 @@ public static class AiQuotaService
         quotas.Where(q => !q.IsLive && (q.State == QuotaState.Error || AiQuotaConfig.IsConfigured(q.Id))).ToList();
 
     // ==================== 小工具 ====================
+
+    private static double? PercentFromRemaining(JsonElement obj, string remainKey, string totalKey, string usedKey)
+    {
+        if (Num(obj, remainKey) is double remain) return remain;
+        double? total = Num(obj, totalKey), used = Num(obj, usedKey);
+        if (total.HasValue && total.Value > 0 && used.HasValue)
+            return (total.Value - used.Value) / total.Value * 100;
+        return null;
+    }
+
+    private static DateTime? TimestampField(JsonElement obj, string key)
+    {
+        if (Num(obj, key) is not double v || v <= 0) return null;
+        var dt = FromUnix((long)v);
+        return dt == DateTime.MinValue ? null : dt;
+    }
+
+    public static bool IsAuthFailureBody(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind == JsonValueKind.Object)
+            {
+                if (root.TryGetProperty("code", out var c))
+                {
+                    if (c.ValueKind == JsonValueKind.Number && c.TryGetDouble(out double cn) && (Math.Abs(cn - 401) < 0.01 || Math.Abs(cn - 403) < 0.01)) return true;
+                    if (c.ValueKind == JsonValueKind.String)
+                    {
+                        string cs = c.GetString() ?? "";
+                        if (cs == "401" || cs == "403" || cs.Contains("unauthorized", StringComparison.OrdinalIgnoreCase)) return true;
+                    }
+                }
+                if (root.TryGetProperty("base_resp", out var br) && br.ValueKind == JsonValueKind.Object && Num(br, "status_code") is double sc && (Math.Abs(sc - 1004) < 0.01 || Math.Abs(sc - 1008) < 0.01 || Math.Abs(sc - 2049) < 0.01))
+                    return true;
+            }
+            string low = json.ToLowerInvariant();
+            return low.Contains("令牌已过期") || low.Contains("验证不正确") || low.Contains("token expired") || low.Contains("login fail") || low.Contains("invalid api key") || low.Contains("invalid api-key") || low.Contains("unauthorized");
+        }
+        catch { return false; }
+    }
+
+    private static string ApiStatusMessage(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return "";
+            if (root.TryGetProperty("success", out var s) && s.ValueKind == JsonValueKind.False)
+            {
+                string msg = Str(root, "msg");
+                return msg.Length > 0 ? msg : Str(root, "message");
+            }
+            if (root.TryGetProperty("base_resp", out var br) && br.ValueKind == JsonValueKind.Object)
+            {
+                double? code = Num(br, "status_code");
+                if (code.HasValue && Math.Abs(code.Value) > 0.0001)
+                {
+                    string msg = Str(br, "status_msg");
+                    return msg.Length > 0 ? msg : $"status_code={code.Value:0}";
+                }
+            }
+            if (root.TryGetProperty("code", out var c))
+            {
+                bool bad = false;
+                double codeVal = 0;
+                if (c.ValueKind == JsonValueKind.Number && c.TryGetDouble(out double cn)) { codeVal = cn; bad = Math.Abs(cn) > 0.0001 && Math.Abs(cn - 200) > 0.0001; }
+                else if (c.ValueKind == JsonValueKind.String)
+                {
+                    string cs = c.GetString() ?? "";
+                    if (double.TryParse(cs, NumberStyles.Float, CultureInfo.InvariantCulture, out double cv)) { codeVal = cv; bad = Math.Abs(cv) > 0.0001 && Math.Abs(cv - 200) > 0.0001; }
+                    else if (cs.Length > 0) bad = true;
+                }
+                if (bad)
+                {
+                    string msg = Str(root, "msg");
+                    if (msg.Length == 0) msg = Str(root, "message");
+                    return msg.Length > 0 ? msg : $"code={(codeVal != 0 ? codeVal.ToString(CultureInfo.InvariantCulture) : Str(root, "code"))}";
+                }
+            }
+            return "";
+        }
+        catch { return ""; }
+    }
+
+    private static double? FindNumber(JsonElement root, string name, int depth = 0)
+    {
+        if (depth > 8) return null;
+        if (root.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var p in root.EnumerateObject())
+            {
+                if (p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetDouble(out double d)) return d;
+                    if (p.Value.ValueKind == JsonValueKind.String && double.TryParse(p.Value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double ds)) return ds;
+                }
+            }
+            foreach (var p in root.EnumerateObject())
+            {
+                var hit = FindNumber(p.Value, name, depth + 1);
+                if (hit.HasValue) return hit;
+            }
+        }
+        else if (root.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in root.EnumerateArray())
+            {
+                var hit = FindNumber(item, name, depth + 1);
+                if (hit.HasValue) return hit;
+            }
+        }
+        return null;
+    }
+
+    private static string FindString(JsonElement root, string name, int depth = 0)
+    {
+        if (depth > 8) return "";
+        if (root.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var p in root.EnumerateObject())
+            {
+                if (p.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.String)
+                    return p.Value.GetString() ?? "";
+            }
+            foreach (var p in root.EnumerateObject())
+            {
+                var hit = FindString(p.Value, name, depth + 1);
+                if (hit.Length > 0) return hit;
+            }
+        }
+        else if (root.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in root.EnumerateArray())
+            {
+                var hit = FindString(item, name, depth + 1);
+                if (hit.Length > 0) return hit;
+            }
+        }
+        return "";
+    }
 
     private static string Str(JsonElement obj, string key)
     {

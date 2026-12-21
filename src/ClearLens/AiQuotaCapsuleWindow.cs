@@ -148,7 +148,8 @@ public sealed class AiQuotaCapsuleWindow : Window
     public void UpdateQuotas(List<ProviderQuota> quotas)
     {
         _quotas = quotas ?? new List<ProviderQuota>();
-        var live = _quotas.Where(q => q.IsLive).Take(5).ToList();
+        var liveAll = _quotas.Where(q => q.IsLive).ToList();
+        var live = liveAll.Take(5).ToList();
         if (live.Count == 0)
         {
             if (IsVisible) Hide();
@@ -171,10 +172,28 @@ public sealed class AiQuotaCapsuleWindow : Window
             chip.Children.Add(new TextBlock
             {
                 Text = q.Headline, FontSize = 13.5, FontWeight = FontWeights.SemiBold,
-                Foreground = low ? new SolidColorBrush(Color.FromRgb(255, 180, 84)) : Brushes.White,
+                Foreground = q.IsStaleCache ? new SolidColorBrush(Color.FromRgb(168, 180, 202))
+                    : low ? new SolidColorBrush(Color.FromRgb(255, 180, 84)) : Brushes.White,
                 VerticalAlignment = VerticalAlignment.Center,
             });
+            if (q.IsStaleCache || !q.NetworkLive)
+            {
+                chip.Children.Add(new TextBlock
+                {
+                    Text = q.IsStaleCache ? " 缓存" : " 本机", FontSize = 10.5,
+                    Foreground = new SolidColorBrush(Color.FromRgb(150, 162, 184)), VerticalAlignment = VerticalAlignment.Center,
+                });
+            }
             _panel.Children.Add(chip);
+        }
+        if (liveAll.Count > live.Count)
+        {
+            _panel.Children.Add(new TextBlock
+            {
+                Text = $"+{liveAll.Count - live.Count}", FontSize = 12.5, FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(180, 192, 214)), VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(10, 0, 0, 0), ToolTip = "其余平台见悬停列表或打开 AI 额度页",
+            });
         }
         UpdateTooltip();
         if (!IsVisible) Show();
@@ -192,7 +211,7 @@ public sealed class AiQuotaCapsuleWindow : Window
             var latest = shown.Where(q => q.UpdatedAt.HasValue).Max(q => q.UpdatedAt!.Value);
             head.Children.Add(new TextBlock
             {
-                Text = $"  {latest:HH:mm} 更新", FontSize = 11.5,
+                Text = $"  {latest:HH:mm} 读取", FontSize = 11.5,
                 Foreground = new SolidColorBrush(Color.FromRgb(0x8A, 0x97, 0xB0)), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(4, 0, 0, 1),
             });
         }
@@ -210,7 +229,9 @@ public sealed class AiQuotaCapsuleWindow : Window
             });
             line.Children.Add(new TextBlock
             {
-                Text = q.IsLive ? $"  {q.Headline}" : $"  {q.StatusText}", FontSize = 13, FontWeight = FontWeights.SemiBold,
+                Text = q.IsLive
+                    ? $"  {q.Headline}" + (q.IsStaleCache ? "  · 上次缓存" : (q.NetworkLive ? "" : "  · 本机数据"))
+                    : $"  {q.StatusText}", FontSize = 13, FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(q.IsLive ? accent : Color.FromRgb(0x9A, 0xA6, 0xBC)),
                 VerticalAlignment = VerticalAlignment.Center,
             });

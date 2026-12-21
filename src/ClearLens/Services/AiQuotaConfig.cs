@@ -19,7 +19,7 @@ public sealed class ProviderConfigGuide
 {
     public string Id { get; init; } = "";
     public string Name { get; init; } = "";
-    /// <summary>token / apikey / ark / local_data / presence</summary>
+    /// <summary>token / apikey / ark / local_data / deepseek / presence</summary>
     public string Kind { get; init; } = "apikey";
     public string KeyLabel { get; init; } = "API Key";
     public string KeyPlaceholder { get; init; } = "粘贴密钥";
@@ -29,9 +29,12 @@ public sealed class ProviderConfigGuide
     public string ConsoleLabel { get; init; } = "";
     public string ConsoleUrl { get; init; } = "";
 
-    public bool ShowKey => Kind is "token" or "apikey" or "ark" or "presence";
+    public bool ShowKey => Kind is "token" or "apikey" or "ark" or "deepseek";
     public bool ShowExtra => ExtraLabel.Length > 0;
-    public bool IsLocalData => Kind == "local_data";
+    public bool IsLocalData => Kind is "local_data" or "deepseek";
+    /// <summary>只用于记笔记 / 标记已配置，没有可自动检测的公开额度接口。</summary>
+    public bool IsNoteOnly => Kind == "presence";
+    public bool ExtraRequired => Id == "grok";
 }
 
 /// <summary>AI 额度平台的配置存取：%LOCALAPPDATA%\Maxxing\ai-provider-config.json（开发版为 MaxxingDev）。</summary>
@@ -58,9 +61,11 @@ public static class AiQuotaConfig
         },
         new()
         {
-            Id = "deepseek", Name = "DeepSeek Harness", Kind = "local_data", ExtraLabel = "数据目录（.dsh）",
-            ExtraPlaceholder = @"默认 %USERPROFILE%\.dsh",
-            Guide = "使用 DeepSeek Harness 后会自动读取本机会话 token 与余额缓存。数据放在其他位置时，填写 .dsh 目录。",
+            Id = "deepseek", Name = "DeepSeek", Kind = "deepseek",
+            KeyLabel = "DeepSeek API Key（可选）", KeyPlaceholder = "粘贴 sk- 开头的 DeepSeek API Key，可留空",
+            ExtraLabel = "DeepSeek Harness 数据目录（可选）", ExtraPlaceholder = @"默认 %USERPROFILE%\.dsh",
+            Guide = "安装并登录 DeepSeek Harness 后会自动读取本机会话 token 与余额缓存；也可以填写 DeepSeek API Key，保存后直接调用官方余额接口查询账户余额。两项可只填一项。",
+            ConsoleLabel = "打开 DeepSeek 开放平台", ConsoleUrl = "https://platform.deepseek.com",
         },
         new()
         {
@@ -121,71 +126,72 @@ public static class AiQuotaConfig
         },
         new()
         {
-            Id = "qwen", Name = "通义千问", Kind = "apikey", KeyLabel = "百炼 API Key（可选）",
-            KeyPlaceholder = "粘贴 DashScope API Key",
-            Guide = "通义千问个人额度暂无公开接口。配置 API Key 后会标记为已配置，实际用量请到阿里云百炼控制台查看。",
+            Id = "qwen", Name = "通义千问", Kind = "presence",
+            ExtraLabel = "账号 / 备注", ExtraPlaceholder = "例如：已登录百炼账号",
+            Guide = "阿里云百炼的 sk- API Key 没有公开的账户余额或个人额度查询接口，填 Key 也无法自动检测。这里只保存账号备注，实际用量请到阿里云百炼控制台查看；这个输入框不会联网校验。",
             ConsoleLabel = "打开阿里云百炼", ConsoleUrl = "https://bailian.console.aliyun.com",
         },
         new()
         {
-            Id = "zhipu", Name = "智谱 GLM", Kind = "apikey", KeyLabel = "智谱 API Key（可选）",
+            Id = "zhipu", Name = "智谱 GLM", Kind = "apikey", KeyLabel = "智谱 API Key",
             KeyPlaceholder = "粘贴智谱开放平台 API Key",
-            Guide = "智谱 GLM 个人额度暂无公开接口。配置后会标记为已配置，实际用量请在开放平台编码套餐页查看。",
+            Guide = "保存后直接调用智谱官方额度接口查询 GLM Coding Plan 的 5 小时与每周额度；国内（open.bigmodel.cn）和国际（api.z.ai）会自动尝试。Key 无效、未订阅 Coding Plan 或接口有变动时会直接显示具体原因。",
             ConsoleLabel = "打开智谱开放平台", ConsoleUrl = "https://open.bigmodel.cn",
         },
         new()
         {
-            Id = "minimax", Name = "MiniMax", Kind = "apikey", KeyLabel = "MiniMax API Key（可选）",
-            KeyPlaceholder = "粘贴 MiniMax 开放平台 API Key",
-            Guide = "MiniMax 个人额度暂无公开接口。配置后会标记为已配置，实际用量请在开放平台控制台查看。",
+            Id = "minimax", Name = "MiniMax", Kind = "apikey", KeyLabel = "MiniMax API Key",
+            KeyPlaceholder = "粘贴 Token Plan 订阅 Key 或按量计费 API Key",
+            Guide = "保存后先调用官方 Token Plan 接口查询 5 小时与每周额度；如果填的是按量计费 Key，会自动回退查询账户余额。国内与国际站点会自动尝试，失败时显示具体原因。",
             ConsoleLabel = "打开 MiniMax 开放平台", ConsoleUrl = "https://platform.minimaxi.com",
         },
         new()
         {
-            Id = "grok", Name = "Grok", Kind = "apikey", KeyLabel = "xAI API Key（可选）",
-            KeyPlaceholder = "粘贴 xAI API Key",
-            Guide = "Grok 个人额度暂无公开接口。配置后会标记为已配置，实际用量请在 xAI 控制台查看。",
+            Id = "grok", Name = "Grok", Kind = "apikey", KeyLabel = "xAI Management Key",
+            KeyPlaceholder = "粘贴管理密钥（不是普通推理 API Key）",
+            ExtraLabel = "Team ID", ExtraPlaceholder = "xAI Console → Team Settings 里的 Team ID",
+            Guide = "普通 Grok 推理 API Key 无法查询余额。请在 xAI Console → Settings → Management Keys 创建带 BillingRead 权限的管理密钥，并填写 Team Settings 里的 Team ID；保存后会立即调用官方预付余额接口。",
             ConsoleLabel = "打开 xAI 控制台", ConsoleUrl = "https://console.x.ai",
         },
         new()
         {
-            Id = "windsurf", Name = "Windsurf", Kind = "presence", KeyLabel = "API Key（可选）",
-            KeyPlaceholder = "可留空", ExtraLabel = "账号 / 备注", ExtraPlaceholder = "例如：已订阅 Pro",
-            Guide = "Windsurf 额度请在客户端内查看。可填写账号备注或 API Key，把它标记为已配置。",
+            Id = "windsurf", Name = "Windsurf", Kind = "presence",
+            ExtraLabel = "账号 / 备注", ExtraPlaceholder = "例如：已订阅 Pro",
+            Guide = "Windsurf 没有公开的个人额度查询接口，这里不会联网检测。下面的备注只用于在本机标记为已配置，实际额度请在客户端内查看。",
             ConsoleLabel = "打开 Windsurf", ConsoleUrl = "https://windsurf.com",
         },
         new()
         {
-            Id = "trae", Name = "TRAE CN", Kind = "presence", KeyLabel = "API Key（可选）",
-            KeyPlaceholder = "可留空", ExtraLabel = "账号 / 备注", ExtraPlaceholder = "例如：国内版账号",
-            Guide = "TRAE CN 额度请在客户端内查看。可填写账号备注或 API Key，把它标记为已配置。",
+            Id = "trae", Name = "TRAE CN", Kind = "presence",
+            ExtraLabel = "账号 / 备注", ExtraPlaceholder = "例如：国内版账号",
+            Guide = "TRAE CN 没有公开的个人额度查询接口，这里不会联网检测。下面的备注只用于在本机标记为已配置，实际额度请在客户端内查看。",
             ConsoleLabel = "打开 TRAE", ConsoleUrl = "https://www.trae.cn",
         },
         new()
         {
-            Id = "qoder", Name = "Qoder", Kind = "presence", KeyLabel = "API Key（可选）",
-            KeyPlaceholder = "可留空", ExtraLabel = "账号 / 备注", ExtraPlaceholder = "例如：团队账号",
-            Guide = "Qoder 额度请在客户端内查看。可填写账号备注或 API Key，把它标记为已配置。",
+            Id = "qoder", Name = "Qoder", Kind = "presence",
+            ExtraLabel = "账号 / 备注", ExtraPlaceholder = "例如：团队账号",
+            Guide = "Qoder 没有公开的个人额度查询接口，这里不会联网检测。下面的备注只用于在本机标记为已配置，实际额度请在客户端内查看。",
             ConsoleLabel = "打开 Qoder", ConsoleUrl = "https://qoder.com",
         },
         new()
         {
-            Id = "codebuddy", Name = "腾讯 CodeBuddy", Kind = "presence", KeyLabel = "API Key（可选）",
-            KeyPlaceholder = "可留空", ExtraLabel = "账号 / 备注", ExtraPlaceholder = "例如：已登录企业版",
-            Guide = "腾讯 CodeBuddy 额度请在客户端内查看。可填写账号备注或 API Key，把它标记为已配置。",
+            Id = "codebuddy", Name = "腾讯 CodeBuddy", Kind = "presence",
+            ExtraLabel = "账号 / 备注", ExtraPlaceholder = "例如：已登录企业版",
+            Guide = "腾讯 CodeBuddy 没有公开的个人额度查询接口，这里不会联网检测。下面的备注只用于在本机标记为已配置，实际额度请在客户端内查看。",
         },
         new()
         {
-            Id = "antigravity", Name = "Antigravity", Kind = "presence", KeyLabel = "API Key（可选）",
-            KeyPlaceholder = "可留空", ExtraLabel = "账号 / 备注", ExtraPlaceholder = "例如：Google 账号已登录",
-            Guide = "Antigravity 额度随 Google 账号套餐发放，请在客户端内查看。可填写备注，把它标记为已配置。",
+            Id = "antigravity", Name = "Antigravity", Kind = "presence",
+            ExtraLabel = "账号 / 备注", ExtraPlaceholder = "例如：Google 账号已登录",
+            Guide = "Antigravity 额度随 Google 账号套餐发放，没有可直接查询的独立 API Key 接口，这里不会联网检测。下面的备注只用于在本机标记为已配置，实际额度请在客户端内查看。",
             ConsoleLabel = "打开 Antigravity", ConsoleUrl = "https://antigravity.google",
         },
         new()
         {
-            Id = "cline", Name = "Cline", Kind = "presence", KeyLabel = "API Key（可选）",
-            KeyPlaceholder = "可留空", ExtraLabel = "账号 / 备注", ExtraPlaceholder = "例如：接入的服务商",
-            Guide = "Cline 使用自带模型 API Key，余额取决于接入的服务商。可填写备注或 API Key，把它标记为已配置。",
+            Id = "cline", Name = "Cline", Kind = "presence",
+            ExtraLabel = "账号 / 备注", ExtraPlaceholder = "例如：接入的服务商",
+            Guide = "Cline 使用自带模型 API Key，余额取决于接入的服务商，没有统一的额度查询接口。下面的备注只用于在本机标记为已配置，实际余额请在对应服务商控制台查看。",
             ConsoleLabel = "打开 Cline", ConsoleUrl = "https://cline.bot",
         },
     };

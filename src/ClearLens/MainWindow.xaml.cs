@@ -43,7 +43,10 @@ public partial class MainWindow : Window
     private ReleaseOutcome? _pendingReleaseOutcome;
     private bool _isScanning;
     private bool _isUpdating;
+    private CancellationTokenSource? _scanCts;
     private CancellationTokenSource? _updateCts;
+    private readonly DispatcherTimer _snackTimer = new() { Interval = TimeSpan.FromSeconds(2.8) };
+    private int _snackToken;
     private readonly DispatcherTimer _updateProgressTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly Stopwatch _updateElapsed = new();
     private readonly object _updateProgLock = new();
@@ -151,6 +154,7 @@ public partial class MainWindow : Window
         UpdateStepList.ItemsSource = _updateSteps;
         ReleaseStepList.ItemsSource = _releaseSteps;
         _updateProgressTimer.Tick += (_, _) => UpdateElapsedUi();
+        _snackTimer.Tick += (_, _) => HideSnack();
         _batteryTimer.Tick += async (_, _) => await BatteryTimerTickAsync();
         _layoutTimer.Tick += async (_, _) => await UpdateLayoutBaselineAsync();
         _layoutRestoreDelay.Tick += (_, _) => { _layoutRestoreDelay.Stop(); RestoreAfterDisplayChange(); };
@@ -680,9 +684,10 @@ public partial class MainWindow : Window
                 Grid.SetRow(BatteryToolbarActions, 1);
                 Grid.SetColumn(BatteryToolbarActions, 0);
                 Grid.SetColumnSpan(BatteryToolbarActions, 2);
-                BatteryToolbarActions.Margin = new Thickness(0, 8, 0, 0);
+                BatteryToolbarActions.Margin = new Thickness(0, 10, 0, 0);
                 BatteryToolbarActions.HorizontalAlignment = HorizontalAlignment.Stretch;
-                TxtBatterySummary.Margin = new Thickness(0);
+                TxtBatteryUpdated.Margin = new Thickness(0);
+                TxtBatteryUpdated.TextAlignment = TextAlignment.Left;
                 BatteryToolbarCard.Padding = new Thickness(16, 12, 16, 12);
             }
             else
@@ -692,8 +697,9 @@ public partial class MainWindow : Window
                 Grid.SetColumnSpan(BatteryToolbarActions, 1);
                 BatteryToolbarActions.Margin = new Thickness(12, 0, 0, 0);
                 BatteryToolbarActions.HorizontalAlignment = HorizontalAlignment.Right;
-                TxtBatterySummary.Margin = new Thickness(0, 0, 12, 0);
-                BatteryToolbarCard.Padding = new Thickness(24, 18, 24, 18);
+                TxtBatteryUpdated.Margin = new Thickness(0, 0, 16, 0);
+                TxtBatteryUpdated.TextAlignment = TextAlignment.Left;
+                BatteryToolbarCard.Padding = new Thickness(24, 16, 24, 16);
             }
 
             // 4. 总览页头部：窄屏下右侧统计移到标题下方
@@ -732,16 +738,16 @@ public partial class MainWindow : Window
 
     private void ShowDevUnscannedOverview()
     {
-        TxtOverviewSub.Text = "点击左侧「重新扫描」手动检测本机软件更新。";
+        TxtOverviewSub.Text = "点击左侧「重新扫描」，或按 F5 手动检测本机软件更新。";
         TxtLastScan.Text = "上次扫描：未扫描";
-        TxtSidebarInfo.Text = "尚未扫描\n点击左侧「重新扫描」开始检测";
+        TxtSidebarInfo.Text = "尚未扫描\n点击左侧「重新扫描」或按 F5 开始检测";
         TxtSidebarInfo.ToolTip = null;
         TxtHeroTitle.Text = "尚未扫描";
         TxtHeroNumber.Text = "—";
-        TxtHeroSub.Text = "启动时不自动检测更新。点击左侧「重新扫描」开始。";
+        TxtHeroSub.Text = "启动时不自动检测更新。点击左侧「重新扫描」或按 F5 开始。";
         TxtHeroHint.Text = "手动扫描模式";
         BtnHeroUpdate.IsEnabled = false;
-        TxtPreviewEmpty.Text = "尚未扫描。点击左侧「重新扫描」开始检测。";
+        TxtPreviewEmpty.Text = "尚未扫描。点击左侧「重新扫描」或按 F5 开始检测。";
         TxtPreviewEmpty.Visibility = Visibility.Visible;
     }
 
@@ -766,6 +772,8 @@ public partial class MainWindow : Window
 
     private void MainWindow_Closed(object? sender, EventArgs e)
     {
+        try { _scanCts?.Cancel(); } catch { }
+        _snackTimer.Stop();
         _batteryTimer.Stop();
         _batteryEventTimer.Stop();
         try { _batteryEvents.Stop(); } catch { }
@@ -890,6 +898,173 @@ public partial class MainWindow : Window
         Application.Current.Resources[key] = nb;
     }
 
+    // ==================== 轻提示与快捷键 ====================
+    private void ShowSnack(string text, bool success = true, int ms = 2800)
+    {
+        if (SnackBar == null || SnackText == null || string.IsNullOrWhiteSpace(text)) return;
+        _snackToken++;
+        SnackText.Text = text;
+        if (SnackIcon != null)
+        {
+            SnackIcon.Text = success ? "\uE930" : "\uE946";
+            SnackIcon.Foreground = Brush(success ? "#8FE3C3" : "#A9C7FF");
+        }
+        SnackBar.Visibility = Visibility.Visible;
+        SnackBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        });
+        SnackShift?.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(180))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        });
+        _snackTimer.Stop();
+        _snackTimer.Interval = TimeSpan.FromMilliseconds(ms);
+        _snackTimer.Start();
+    }
+
+    private void HideSnack()
+    {
+        _snackTimer.Stop();
+        if (SnackBar == null) return;
+        int token = _snackToken;
+        var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(160))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+        };
+        fade.Completed += (_, _) =>
+        {
+            if (token == _snackToken && SnackBar != null) SnackBar.Visibility = Visibility.Collapsed;
+        };
+        SnackBar.BeginAnimation(OpacityProperty, fade);
+        SnackShift?.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, 6, TimeSpan.FromMilliseconds(160)));
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        if (e.Handled) { base.OnPreviewKeyDown(e); return; }
+        bool busyOverlay = (UpdateOverlay?.Visibility == Visibility.Visible) || (ReleaseOverlay?.Visibility == Visibility.Visible);
+
+        if (e.Key == Key.Escape)
+        {
+            if (_isScanning) { RequestScanCancel(); e.Handled = true; return; }
+            if (!busyOverlay && PageVerified?.Visibility == Visibility.Visible && SearchBox != null && SearchBox.Text.Length > 0)
+            {
+                SearchBox.Text = "";
+                ShowSnack("已清空搜索");
+                e.Handled = true;
+                return;
+            }
+        }
+
+        var action = ShortcutActionFor(e.Key, Keyboard.Modifiers);
+        if (action == "shortcuts")
+        {
+            if (!busyOverlay && !_isScanning) { ShowShortcutHelp(); e.Handled = true; }
+            return;
+        }
+        if (action == "search")
+        {
+            if (!busyOverlay && !_isScanning) { FocusVerifiedSearch(); e.Handled = true; }
+            return;
+        }
+        if (action == "rescan")
+        {
+            if (!busyOverlay && !_isScanning && !_isUpdating)
+            {
+                _ = RescanAsync(notifyCompletion: true);
+                e.Handled = true;
+            }
+            return;
+        }
+        if (action != null && !busyOverlay && !_isScanning)
+        {
+            RadioButton? target = action switch
+            {
+                "PageOverview" => NavOverview,
+                "PageVerified" => NavVerified,
+                "PageUncertain" => NavUncertain,
+                "PageIntercepted" => NavIntercepted,
+                "PageHistory" => NavHistory,
+                "PageGreen" => NavGreen,
+                "PagePicks" => NavPicks,
+                "PageBattery" => NavBattery,
+                "PageRelease" => NavRelease,
+                "PageSettings" => NavSettings,
+                _ => null
+            };
+            if (target != null)
+            {
+                target.IsChecked = true;
+                e.Handled = true;
+                return;
+            }
+        }
+        base.OnPreviewKeyDown(e);
+    }
+
+    internal static string? ShortcutActionFor(Key key, ModifierKeys modifiers)
+    {
+        bool ctrl = (modifiers & ModifierKeys.Control) != 0;
+        bool alt = (modifiers & ModifierKeys.Alt) != 0;
+        if (key == Key.F1) return "shortcuts";
+        if (ctrl && key == Key.F) return "search";
+        if (key == Key.F5 || (ctrl && key == Key.R)) return "rescan";
+        if (!ctrl || alt) return null;
+        return key switch
+        {
+            Key.D1 or Key.NumPad1 => "PageOverview",
+            Key.D2 or Key.NumPad2 => "PageVerified",
+            Key.D3 or Key.NumPad3 => "PageUncertain",
+            Key.D4 or Key.NumPad4 => "PageIntercepted",
+            Key.D5 or Key.NumPad5 => "PageHistory",
+            Key.D6 or Key.NumPad6 => "PageGreen",
+            Key.D7 or Key.NumPad7 => "PagePicks",
+            Key.D8 or Key.NumPad8 => "PageBattery",
+            Key.D9 or Key.NumPad9 => "PageRelease",
+            Key.D0 or Key.NumPad0 => "PageSettings",
+            _ => null
+        };
+    }
+
+    private void FocusVerifiedSearch()
+    {
+        if (NavVerified == null || SearchBox == null) return;
+        if (NavVerified.IsChecked != true) NavVerified.IsChecked = true;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+        }), DispatcherPriority.Input);
+    }
+
+    private void ClearSearch_Click(object sender, RoutedEventArgs e)
+    {
+        if (SearchBox == null) return;
+        bool hadText = SearchBox.Text.Length > 0;
+        if (hadText) SearchBox.Text = "";
+        SearchBox.Focus();
+        if (hadText) ShowSnack("已清空搜索");
+    }
+
+    private void ShowShortcuts_Click(object sender, RoutedEventArgs e) => ShowShortcutHelp();
+
+    private void ShowShortcutHelp()
+    {
+        string message =
+            "窗口快捷键（Maxxing 在前台时生效）\n" +
+            "Ctrl+F　跳到「可更新」并聚焦搜索框\n" +
+            "Esc　　取消正在进行的扫描；在可更新页清空搜索\n" +
+            "F5 / Ctrl+R　重新扫描本机软件\n" +
+            "Ctrl+1~9　依次直达：总览、可更新、待确认、已拦截误报、更新记录、绿色版、软件推荐、外设电量、解除占用\n" +
+            "Ctrl+0　打开设置\n" +
+            "F1　　查看这份快捷键说明\n\n" +
+            "桌面布局全局热键（任何时候生效）\n" +
+            "Ctrl+Alt+1~5　恢复对应槽位的布局\n" +
+            "Ctrl+Alt+Shift+1~5　把当前桌面保存到对应槽位";
+        Dialogs.AppDialog.Info(this, "键盘快捷键", message);
+    }
+
     // ==================== 导航 ====================
     private void Nav_Checked(object sender, RoutedEventArgs e)
     {
@@ -986,16 +1161,24 @@ public partial class MainWindow : Window
     // ==================== 扫描 ====================
     private async void Rescan_Click(object sender, RoutedEventArgs e)
     {
-        await RescanAsync();
+        await RescanAsync(notifyCompletion: true);
     }
 
-    private async Task RescanAsync()
+    private async Task RescanAsync(bool notifyCompletion = false)
     {
         if (_isScanning || _isUpdating) return;
         _isScanning = true;
         TxtHeroTitle.Text = "已核验可更新";
         BtnRescan.IsEnabled = false;
         BtnUpdateSelected.IsEnabled = false;
+        _scanCts?.Dispose();
+        _scanCts = new CancellationTokenSource();
+        var ct = _scanCts.Token;
+        if (BtnScanCancel != null)
+        {
+            BtnScanCancel.IsEnabled = true;
+            BtnScanCancel.Content = "取消扫描";
+        }
         ScanOverlay.Visibility = Visibility.Visible;
         StartRingSpin(ScanRingRotate);
         TxtScanStage.Text = "正在准备更新清单…";
@@ -1005,11 +1188,18 @@ public partial class MainWindow : Window
         try
         {
             var swScan = System.Diagnostics.Stopwatch.StartNew();
-            var outcome = await Task.Run(() => ScanService.ScanAsync(p => Dispatcher.BeginInvoke(new Action(() => OnScanProgress(p))), _settings.DeepCheck));
+            var outcome = await Task.Run(() => ScanService.ScanAsync(p => Dispatcher.BeginInvoke(new Action(() => OnScanProgress(p))), _settings.DeepCheck, ct));
             swScan.Stop();
             AppLog.Info($"扫描完成（{swScan.Elapsed.TotalSeconds:0.0}s）：已安装 {outcome.InstalledCount} 项 / 关联 winget {outcome.WingetMatchedCount} 项；可更新 {outcome.VerifiedCount}、待确认 {outcome.UncertainCount}、已拦截 {outcome.InterceptedCount}、绿色版 {outcome.PortableCount}；winget {outcome.WingetVersion}；深核对={outcome.DeepCheck}；提示 {outcome.Notices.Count} 条。");
             foreach (var n in outcome.Notices) AppLog.Warn("扫描提示：" + n);
             ApplyOutcome(outcome);
+            if (notifyCompletion)
+                ShowSnack($"扫描完成：可更新 {outcome.VerifiedCount} 项，待确认 {outcome.UncertainCount} 项，绿色版 {outcome.PortableCount} 项");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            AppLog.Info("用户取消扫描，保留上一次结果。");
+            ShowSnack("已取消扫描，保留上一次结果", success: false);
         }
         catch (Exception ex)
         {
@@ -1019,11 +1209,33 @@ public partial class MainWindow : Window
         finally
         {
             _isScanning = false;
+            _scanCts?.Dispose();
+            _scanCts = null;
+            if (BtnScanCancel != null)
+            {
+                BtnScanCancel.IsEnabled = true;
+                BtnScanCancel.Content = "取消扫描";
+            }
             BtnRescan.IsEnabled = true;
             StopRingSpin(ScanRingRotate);
             ScanOverlay.Visibility = Visibility.Collapsed;
             UpdateSelectionUi();
         }
+    }
+
+    private void BtnScanCancel_Click(object sender, RoutedEventArgs e) => RequestScanCancel();
+
+    private void RequestScanCancel()
+    {
+        if (!_isScanning || _scanCts == null || _scanCts.IsCancellationRequested) return;
+        try { _scanCts.Cancel(); } catch { }
+        if (BtnScanCancel != null)
+        {
+            BtnScanCancel.IsEnabled = false;
+            BtnScanCancel.Content = "正在取消…";
+        }
+        if (TxtScanStage != null) TxtScanStage.Text = "正在取消扫描…";
+        if (TxtScanDetail != null) TxtScanDetail.Text = "";
     }
 
     private void OnScanProgress(ScanProgress p)
@@ -1225,14 +1437,16 @@ public partial class MainWindow : Window
     // ==================== 可更新列表交互 ====================
     private void UpdateVerifiedEmptyState()
     {
+        bool filtered = SearchBox != null && SearchBox.Text.Trim().Length > 0;
         int shown = _verifiedAll.Count;
-        if (SearchBox.Text.Trim().Length > 0)
+        if (filtered)
             shown = (ListVerified.ItemsSource as IEnumerable<UpdateItem>)?.Count() ?? 0;
 
         if (shown == 0)
         {
+            bool noUpdates = _verifiedAll.Count == 0;
             EmptyVerified.Visibility = Visibility.Visible;
-            if (_verifiedAll.Count == 0)
+            if (noUpdates)
             {
                 TxtEmptyVerifiedTitle.Text = "全部已是最新";
                 TxtEmptyVerifiedSub.Text = "本次扫描没有可更新的软件。";
@@ -1242,6 +1456,10 @@ public partial class MainWindow : Window
                 TxtEmptyVerifiedTitle.Text = "没有匹配的软件";
                 TxtEmptyVerifiedSub.Text = $"没有找到与“{SearchBox.Text.Trim()}”匹配的可更新软件。";
             }
+            if (BtnEmptyClearSearch != null)
+                BtnEmptyClearSearch.Visibility = !noUpdates && filtered ? Visibility.Visible : Visibility.Collapsed;
+            if (BtnEmptyRescan != null)
+                BtnEmptyRescan.Visibility = noUpdates ? Visibility.Visible : Visibility.Collapsed;
         }
         else
         {
@@ -1255,11 +1473,13 @@ public partial class MainWindow : Window
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (ListVerified == null) return;
-        var q = SearchBox.Text.Trim();
+        string raw = SearchBox.Text ?? "";
+        if (BtnClearSearch != null) BtnClearSearch.Visibility = raw.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (SearchMagnifier != null) SearchMagnifier.Visibility = raw.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+        var q = raw.Trim();
         if (q.Length == 0) ListVerified.ItemsSource = _verifiedAll;
         else
-            ListVerified.ItemsSource = _verifiedAll.Where(i =>
-                i.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || i.Id.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+            ListVerified.ItemsSource = FilterVerifiedItems(_verifiedAll, q);
         // 筛选变化后只保留当前可见结果的勾选，避免把隐藏项一起更新
         var visible = new HashSet<UpdateItem>(VisibleVerified());
         foreach (var it in _verifiedAll)
@@ -1268,14 +1488,23 @@ public partial class MainWindow : Window
         UpdateSelectionUi();
     }
 
+    internal static List<UpdateItem> FilterVerifiedItems(IEnumerable<UpdateItem> source, string? query)
+    {
+        string q = (query ?? "").Trim();
+        if (q.Length == 0) return source.ToList();
+        return source.Where(i =>
+            (i.Name ?? "").Contains(q, StringComparison.OrdinalIgnoreCase)
+            || (i.Id ?? "").Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
     private void UpdateSelectionUi()
     {
         var visible = VisibleVerified();
         int count = visible.Count(i => i.IsSelected);
         bool filtered = SearchBox != null && SearchBox.Text.Trim().Length > 0;
-        TxtSelected.Text = $"已选 {count} 项" + (filtered ? $"（当前筛选共 {visible.Count} 项）" : "");
+        TxtSelected.Text = filtered ? $"已选 {count} 项 · 匹配 {visible.Count} 项" : $"已选 {count} 项";
         BtnUpdateSelected.Content = count > 0
-            ? (filtered ? $"更新当前结果 ({count})" : $"更新所选 ({count})")
+            ? (filtered ? $"更新筛选结果 ({count})" : $"更新所选 ({count})")
             : "更新所选";
         BtnUpdateSelected.IsEnabled = count > 0 && !_isUpdating && !_isScanning;
         if (CheckAll != null) CheckAll.IsEnabled = visible.Count > 0 && !_isUpdating && !_isScanning;
@@ -1355,16 +1584,19 @@ public partial class MainWindow : Window
             AppLog.Info($"用户排除绿色版目录：{p.Name} · {dir}");
         }
         if (_outcome != null) ApplyOutcome(_outcome, recordSnapshot: false);
+        ShowSnack(wrongJudgment ? $"已按你的判断排除「{p.Name}」" : $"已从绿色版列表排除「{p.Name}」");
     }
 
     private void RestorePortables_Click(object sender, RoutedEventArgs e)
     {
         var list = Storage.LoadExcludedPortables();
         if (list.Count == 0) return;
-        if (!Dialogs.AppDialog.Confirm(this, "恢复已排除的目录？", $"将恢复之前排除的 {list.Count} 个目录，重新在绿色版列表里显示。", "全部恢复", "取消", Dialogs.DialogTone.Info)) return;
+        int n = list.Count;
+        if (!Dialogs.AppDialog.Confirm(this, "恢复已排除的目录？", $"将恢复之前排除的 {n} 个目录，重新在绿色版列表里显示。", "全部恢复", "取消", Dialogs.DialogTone.Info)) return;
         Storage.SaveExcludedPortables(new List<ExcludedPortable>());
-        AppLog.Info($"用户恢复了 {list.Count} 个已排除的绿色版目录");
+        AppLog.Info($"用户恢复了 {n} 个已排除的绿色版目录");
         if (_outcome != null) ApplyOutcome(_outcome, recordSnapshot: false);
+        ShowSnack($"已恢复 {n} 个绿色版目录");
     }
 
     // ==================== 更新动作 ====================
@@ -1449,16 +1681,19 @@ public partial class MainWindow : Window
             AppLog.Info($"用户忽略更新项：{item.Name}（{item.Id}）");
         }
         if (_outcome != null) ApplyOutcome(_outcome, recordSnapshot: false);
+        ShowSnack($"已忽略「{item.Name}」，可在可更新页右上角恢复");
     }
 
     private void RestoreIgnored_Click(object sender, RoutedEventArgs e)
     {
         var ignored = Storage.LoadIgnoredUpdates();
         if (ignored.Count == 0) return;
-        if (!Dialogs.AppDialog.Confirm(this, "恢复已忽略的条目？", $"将恢复之前忽略的 {ignored.Count} 个软件，重新显示在对应列表里。", "全部恢复", "取消", Dialogs.DialogTone.Info)) return;
+        int n = ignored.Count;
+        if (!Dialogs.AppDialog.Confirm(this, "恢复已忽略的条目？", $"将恢复之前忽略的 {n} 个软件，重新显示在对应列表里。", "全部恢复", "取消", Dialogs.DialogTone.Info)) return;
         Storage.SaveIgnoredUpdates(new List<IgnoredUpdate>());
-        AppLog.Info($"用户恢复了 {ignored.Count} 个已忽略的更新项");
+        AppLog.Info($"用户恢复了 {n} 个已忽略的更新项");
         if (_outcome != null) ApplyOutcome(_outcome, recordSnapshot: false);
+        ShowSnack($"已恢复 {n} 个被忽略的软件");
     }
 
     private async void ItemRepair_Click(object sender, RoutedEventArgs e)
@@ -1894,6 +2129,7 @@ public partial class MainWindow : Window
         if (!Confirm("清空更新记录", "确定清空本机保存的全部更新记录吗？此操作不可撤销。", "清空", danger: true)) return;
         Storage.SaveHistory(new List<HistoryEntry>());
         LoadHistory();
+        ShowSnack("已清空本机更新记录");
     }
 
     // ==================== 设置 ====================
@@ -1902,6 +2138,7 @@ public partial class MainWindow : Window
         _settings.DeepCheck = ToggleDeep.IsChecked == true;
         Storage.SaveSettings(_settings);
         UpdateDeepOffHints();
+        ShowSnack(_settings.DeepCheck ? "已开启联网核对最新版本，重新扫描后生效" : "已关闭联网核对最新版本，重新扫描后生效");
     }
 
     private void UpdateDeepOffHints()
@@ -2601,8 +2838,6 @@ public partial class MainWindow : Window
         string historyNote = "";
         if (snap.Available)
         {
-            TxtBatterySummary.Text = snap.Summary;
-            BatteryInfoHint.ToolTip = $"常规每 30 秒查询一次，启动/唤醒/插拔后按 3–15 秒加密追查；历史保留 30 天。\n{snap.SourceName} · {snap.TotalDrivers} 个驱动（品牌协议 {snap.VendorDrivers} 个）· 本轮 {snap.PollMs} 毫秒{historyNote}";
             TxtBatteryUpdated.Text = snap.FreshCount > 0
                 ? $"最近轮询 {snap.ScanTime:HH:mm:ss} · 最近新读数 {updated} · 历史 {snap.HistoryPoints} 条"
                 : $"最近轮询 {snap.ScanTime:HH:mm:ss} · 本轮没有新读数（{snap.CachedCount} 台休眠/未响应，显示最后读数 {updated}）· 历史 {snap.HistoryPoints} 条";
@@ -2620,7 +2855,6 @@ public partial class MainWindow : Window
         }
         else
         {
-            TxtBatterySummary.Text = "尚未发现外设电量数据";
             BatteryInfoHint.ToolTip = $"常规每 30 秒查询一次，启动/唤醒/插拔后按 3–15 秒加密追查；历史保留 30 天。\n{snap.SourceName} · {snap.TotalDrivers} 个驱动（品牌协议 {snap.VendorDrivers} 个）· 本轮 {snap.PollMs} 毫秒{historyNote}";
             TxtBatteryUpdated.Text = $"最近轮询 {snap.ScanTime:HH:mm:ss} · 本轮没有读到外设";
             TxtBatteryEmptySub.Text = snap.ErrorNote.Length > 0 ? snap.ErrorNote : "这一轮没有读到任何外设电量。";
@@ -2699,6 +2933,7 @@ public partial class MainWindow : Window
         if (v == 0) BatteryLowBanner.Visibility = Visibility.Collapsed;
         UpdateBatteryThresholdButton();
         RefreshBatteryData(silent: true);
+        ShowSnack(v == 0 ? "低电提醒已关闭" : $"低电提醒已设为 {v}%");
     }
 
     private void ShowPendingBatteryAlerts()
@@ -3056,7 +3291,8 @@ public partial class MainWindow : Window
         var to = _timeTo;
         var all = UsageTimeService.Aggregate(from, to);
         double total = all.Sum(a => a.Seconds);
-        int dayCount = Math.Max(1, (int)(to.Date - from.Date).TotalDays + 1);
+        int recordedDays = UsageTimeService.DailySeries(from, to).Count(d => d.Seconds > 0);
+        double dailyAvg = recordedDays > 0 ? total / recordedDays : 0;
 
         TimeLiveText.Text = UsageTimeService.Enabled
             ? (UsageTimeService.IsIdle ? "空闲中，已暂停记录" : "正在记录")
@@ -3071,7 +3307,7 @@ public partial class MainWindow : Window
         var categories = all.GroupBy(a => a.Category).Select(g => (Name: g.Key, Seconds: g.Sum(x => x.Seconds))).OrderByDescending(g => g.Seconds).ToList();
         string topCategory = categories.Count > 0 ? $"{categories[0].Name} {(total > 0 ? categories[0].Seconds / total * 100 : 0):0}%" : "—";
         TimeStatPanel.Children.Add(TimeStatTile("区间总时长", UsageTimeService.FormatDuration(total), $"{from:MM-dd} — {to:MM-dd}"));
-        TimeStatPanel.Children.Add(TimeStatTile("日均", UsageTimeService.FormatDuration(total / dayCount), $"记录 {dayCount} 天"));
+        TimeStatPanel.Children.Add(TimeStatTile("日均", UsageTimeService.FormatDuration(dailyAvg), recordedDays > 0 ? $"有记录 {recordedDays} 天" : "还没有记录"));
         TimeStatPanel.Children.Add(TimeStatTile("用过的应用", $"{all.Count}", all.Count > 0 ? $"最久：{topName}" : "还没有记录"));
         TimeStatPanel.Children.Add(TimeStatTile("主要类别", topCategory, "按前台时间归类"));
 
@@ -3307,6 +3543,7 @@ public partial class MainWindow : Window
         Storage.SaveSettings(_settings);
         TimePauseButton.Content = _settings.UsageTrackingEnabled ? "暂停记录" : "继续记录";
         RefreshTimeUsePage();
+        ShowSnack(_settings.UsageTrackingEnabled ? "已继续记录使用时长" : "已暂停记录使用时长");
     }
 
     private void TimeExport_Click(object sender, RoutedEventArgs e)
@@ -3324,9 +3561,9 @@ public partial class MainWindow : Window
             };
             if (dlg.ShowDialog(this) == true)
             {
-                UsageTimeService.ExportCsv(dlg.FileName);
+                UsageTimeService.ExportCsv(dlg.FileName, _timeFrom, _timeTo);
                 RememberExportDir(_settings, dlg.FileName);
-                Dialogs.AppDialog.Success(this, "已导出", "文件位置：\n" + dlg.FileName);
+                Dialogs.AppDialog.Success(this, "已导出", $"范围：{_timeFrom:yyyy-MM-dd} 至 {_timeTo:yyyy-MM-dd}\n文件位置：\n" + dlg.FileName);
             }
         }
         catch (Exception ex)
@@ -3340,6 +3577,7 @@ public partial class MainWindow : Window
         if (!Dialogs.AppDialog.Confirm(this, "清空使用记录", "清空本机记录的使用时长？这一步不可撤销。", "清空", "取消", Dialogs.DialogTone.Warn)) return;
         UsageTimeService.ClearAll();
         RefreshTimeUsePage();
+        ShowSnack("已清空本机使用时长记录");
     }
 
     // ==================== 外设电量：按品牌归组 ====================
@@ -3359,7 +3597,7 @@ public partial class MainWindow : Window
     internal static (string Tint, string Ink) KindLookFor(PeripheralKind kind) => KindLook.TryGetValue(kind, out var v) ? v : KindLook[PeripheralKind.Other];
 
     /// <summary>设备类型的线性图标，24×24 画布，随品牌卡片一起缩放。</summary>
-    internal static FrameworkElement KindGlyph(PeripheralKind kind, Color ink)
+    internal static FrameworkElement KindGlyph(PeripheralKind kind, Color ink, double size = 23)
     {
         var canvas = new Canvas { Width = 24, Height = 24 };
         var stroke = new SolidColorBrush(ink);
@@ -3444,13 +3682,13 @@ public partial class MainWindow : Window
                 break;
         }
 
-        return new Viewbox { Width = 23, Height = 23, Child = canvas, Stretch = Stretch.Uniform };
+        return new Viewbox { Width = size, Height = size, Child = canvas, Stretch = Stretch.Uniform };
     }
 
 private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
     {
         bool compact = _compactLayout == true;
-        var card = new Border { Margin = new Thickness(0, 0, 0, 12), Padding = compact ? new Thickness(16, 12, 16, 10) : new Thickness(22, 18, 22, 16) };
+        var card = new Border { Margin = new Thickness(0, 0, 0, 12), Padding = compact ? new Thickness(16, 14, 16, 12) : new Thickness(24, 20, 24, 18) };
         card.SetResourceReference(Border.StyleProperty, "GlassCard");
 
         var root = new StackPanel();
@@ -3461,13 +3699,13 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
 
         // 品牌图块：品牌色打底，有官方 logo 就放 logo；没收录的放通用外设图形，不再放首字母
         var tileColor = ColorFromHex(g.Color);
-        double logoTile = compact ? 36 : 42;
-        int tileBox = compact ? 56 : 66;
-        FrameworkElement tileFace = BrandGlyph.Logo(g.Logo, Colors.White, logoTile, g.LogoWidth, g.LogoHeight)
-            ?? BrandGlyph.Neutral(Colors.White, logoTile);
+        int tileSize = compact ? 58 : 72;
+        double logoSize = compact ? 38 : 46;
+        FrameworkElement tileFace = BrandGlyph.Logo(g.Logo, Colors.White, logoSize, g.LogoWidth, g.LogoHeight)
+            ?? BrandGlyph.Neutral(Colors.White, logoSize);
         var tile = new Border
         {
-            Width = tileBox, Height = tileBox, CornerRadius = new CornerRadius(compact ? 16 : 18),
+            Width = tileSize, Height = tileSize, CornerRadius = new CornerRadius(compact ? 16 : 20),
             Background = new SolidColorBrush(tileColor),
             VerticalAlignment = VerticalAlignment.Center,
             Child = tileFace
@@ -3475,16 +3713,16 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         Grid.SetColumn(tile, 0);
         head.Children.Add(tile);
 
-        var info = new StackPanel { Margin = compact ? new Thickness(12, 0, 8, 0) : new Thickness(16, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        var info = new StackPanel { Margin = compact ? new Thickness(12, 0, 8, 0) : new Thickness(17, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         var titleRow = new WrapPanel { Orientation = Orientation.Horizontal };
-        titleRow.Children.Add(new TextBlock { Text = g.Name, FontSize = compact ? 18 : 20, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        titleRow.Children.Add(new TextBlock { Text = g.Name, FontSize = compact ? 20 : 22, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         titleRow.Children.Add(Pill(g.CountText, "#EEF1F6", "#4E5D7A", new Thickness(10, 0, 0, 0)));
         if (threshold > 0 && g.HasLow(threshold)) titleRow.Children.Add(Pill("电量偏低", "#FDE8EA", "#C93B48", new Thickness(8, 0, 0, 0)));
         info.Children.Add(titleRow);
         info.Children.Add(new TextBlock
         {
             Text = g.Mark,
-            FontSize = 12.5, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 5, 0, 0), TextWrapping = TextWrapping.Wrap
+            FontSize = compact ? 12.5 : 13.5, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 5, 0, 0), TextWrapping = TextWrapping.Wrap
         });
         Grid.SetColumn(info, 1);
         head.Children.Add(info);
@@ -3496,13 +3734,13 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             var stamp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
             stamp.Children.Add(new TextBlock
             {
-                Text = $"{lowest}%", FontSize = 30, FontWeight = FontWeights.Bold,
+                Text = $"{lowest}%", FontSize = compact ? 30 : 34, FontWeight = FontWeights.Bold,
                 Foreground = new SolidColorBrush(low ? Color.FromRgb(201, 59, 72) : ColorFromHex(g.Color)),
                 HorizontalAlignment = HorizontalAlignment.Right
             });
             stamp.Children.Add(new TextBlock
             {
-                Text = g.Count > 1 ? "最低电量" : "当前电量", FontSize = 11.5, Foreground = Brush("#8A97AD"),
+                Text = g.Count > 1 ? "最低电量" : "当前电量", FontSize = 12.5, Foreground = Brush("#8A97AD"),
                 HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 2, 0, 0)
             });
             Grid.SetColumn(stamp, 2);
@@ -3529,8 +3767,8 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             : Color.FromRgb(47, 107, 255);
         var accentBrush = new SolidColorBrush(accent);
 
-        var wrap = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
-        wrap.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(Color.FromArgb(28, 30, 50, 90)), Margin = new Thickness(0, 0, 0, 12) });
+        var wrap = new StackPanel { Margin = new Thickness(0, 16, 0, 0) };
+        wrap.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(Color.FromArgb(28, 30, 50, 90)), Margin = new Thickness(0, 0, 0, 14) });
 
         var row = new Grid();
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -3540,17 +3778,17 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         var look = KindLookFor(d.Kind);
         var badge = new Border
         {
-            Width = 42, Height = 42, CornerRadius = new CornerRadius(13),
+            Width = 46, Height = 46, CornerRadius = new CornerRadius(15),
             Background = new SolidColorBrush(ColorFromHex(look.Tint)), VerticalAlignment = VerticalAlignment.Top,
-            Child = KindGlyph(d.Kind, ColorFromHex(look.Ink))
+            Child = KindGlyph(d.Kind, ColorFromHex(look.Ink), 26)
         };
         Grid.SetColumn(badge, 0);
         row.Children.Add(badge);
 
-        var mid = new StackPanel { Margin = new Thickness(13, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        var mid = new StackPanel { Margin = new Thickness(15, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         var nameRow = new WrapPanel { Orientation = Orientation.Horizontal };
-        nameRow.Children.Add(new TextBlock { Text = d.Title, FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 2) });
-        nameRow.Children.Add(Pill(d.KindLabel, look.Tint, look.Ink, new Thickness(8, 0, 0, 0)));
+        nameRow.Children.Add(new TextBlock { Text = d.Title, FontSize = 18, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 2) });
+        nameRow.Children.Add(Pill(d.KindLabel, look.Tint, look.Ink, new Thickness(9, 0, 0, 0)));
         if (d.Charging && !d.Full) nameRow.Children.Add(Pill("充电中", "#E2F6EE", "#0E8F63", new Thickness(7, 0, 0, 0)));
         if (d.Full) nameRow.Children.Add(Pill("已充满", "#E2F6EE", "#0E8F63", new Thickness(7, 0, 0, 0)));
         if (low) nameRow.Children.Add(Pill("该充电了", "#FDE8EA", "#C93B48", new Thickness(7, 0, 0, 0)));
@@ -3558,7 +3796,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         else if (asleep) nameRow.Children.Add(Pill("休眠中", "#FFF1D9", "#B86E00", new Thickness(7, 0, 0, 0)));
         mid.Children.Add(nameRow);
 
-        string line2;
+        string line2 = "";
         if (asleep)
         {
             var parts = new List<string>();
@@ -3576,7 +3814,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             if (d.Detail.Length > 0) parts.Add(d.Detail);
             line2 = string.Join(" · ", parts);
         }
-        else
+        else if (!(d.Unsupported && !d.Percent.HasValue))
         {
             var parts = new List<string>();
             if (d.StatusLine.Length > 0) parts.Add(d.StatusLine);
@@ -3584,11 +3822,14 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             line2 = string.Join(" · ", parts);
             if (line2.Length == 0) line2 = "连接方式未知";
         }
-        mid.Children.Add(new TextBlock
+        if (line2.Length > 0)
         {
-            Text = line2, FontSize = 12.5, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 4, 0, 0),
-            TextWrapping = TextWrapping.Wrap
-        });
+            mid.Children.Add(new TextBlock
+            {
+                Text = line2, FontSize = 14, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 5, 0, 0),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
 
         // 分析结果：预计可用 / 充电估计 / 掉电速率 / 电池健康（只显示算得出来的）
         var insightParts = new List<string>();
@@ -3600,8 +3841,8 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         {
             mid.Children.Add(new TextBlock
             {
-                Text = string.Join(" · ", insightParts), FontSize = 12.5, Foreground = Brush("#33415E"),
-                Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap
+                Text = string.Join(" · ", insightParts), FontSize = 13.5, Foreground = Brush("#33415E"),
+                Margin = new Thickness(0, 5, 0, 0), TextWrapping = TextWrapping.Wrap
             });
         }
 
@@ -3622,72 +3863,79 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         row.Children.Add(mid);
 
         var pctStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
-        pctStack.Children.Add(new TextBlock { Text = d.PercentText, FontSize = 26, FontWeight = FontWeights.Bold, Foreground = accentBrush, HorizontalAlignment = HorizontalAlignment.Right });
+        pctStack.Children.Add(new TextBlock { Text = d.PercentText, FontSize = 32, FontWeight = FontWeights.Bold, Foreground = accentBrush, HorizontalAlignment = HorizontalAlignment.Right });
         pctStack.Children.Add(new TextBlock
         {
-            Text = d.PercentCaption, FontSize = 11.5, Foreground = Brush("#8A97AD"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 1, 0, 0)
+            Text = d.PercentCaption, FontSize = 12.5, Foreground = Brush("#8A97AD"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 1, 0, 0)
         });
         Grid.SetColumn(pctStack, 2);
         row.Children.Add(pctStack);
         wrap.Children.Add(row);
 
-        // 24 小时迷你曲线（真实采样，不够两点就说明还在攒）
+        // 24 小时迷你曲线：有真实采样才画曲线框；有线/未适配设备保留说明；普通设备不再放空占位框
         var samples = d.Last24h;
-        var chartBorder = new Border
+        bool unsupportedNoReading = d.Unsupported && !d.Percent.HasValue;
+        if (samples.Count >= 2 || unsupportedNoReading)
         {
-            Height = 44, CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Color.FromArgb(18, 47, 107, 255)),
-            Margin = new Thickness(55, 10, 0, 0), Padding = new Thickness(8, 4, 8, 4), ClipToBounds = true
-        };
-        var chartGrid = new Grid();
-        var canvas = new Canvas { ClipToBounds = true, Background = Brushes.Transparent };
-        chartGrid.Children.Add(canvas);
-        if (samples.Count < 2)
-        {
-            chartGrid.Children.Add(new TextBlock
+            var chartBorder = new Border
             {
-                Text = d.Unsupported && !d.Percent.HasValue
-                    ? "有线外设或协议尚未适配，没有可记录的电量曲线"
-                    : "24 小时曲线还在攒采样（一般每 30 分钟记一条，充电或电量变化时提前记）", FontSize = 11.5,
-                Foreground = Brush("#8A97AD"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0),
-                TextTrimming = TextTrimming.CharacterEllipsis
-            });
+                Height = samples.Count >= 2 ? 50 : 42, CornerRadius = new CornerRadius(11), Background = new SolidColorBrush(Color.FromArgb(18, 47, 107, 255)),
+                Margin = new Thickness(55, 12, 0, 0), Padding = new Thickness(8, 4, 8, 4), ClipToBounds = true
+            };
+            var chartGrid = new Grid();
+            if (samples.Count < 2)
+            {
+                chartGrid.Children.Add(new TextBlock
+                {
+                    Text = "有线外设或协议尚未适配，没有可记录的电量曲线", FontSize = 12.5,
+                    Foreground = Brush("#8A97AD"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+            }
+            else
+            {
+                var canvas = new Canvas { ClipToBounds = true, Background = Brushes.Transparent };
+                chartGrid.Children.Add(canvas);
+                canvas.SizeChanged += (_, _) => DrawSparkline(canvas, samples, accent);
+            }
+            chartBorder.Child = chartGrid;
+            wrap.Children.Add(chartBorder);
         }
-        canvas.SizeChanged += (_, _) => DrawSparkline(canvas, samples, accent);
-        chartBorder.Child = chartGrid;
-        wrap.Children.Add(chartBorder);
 
         int pct = d.Connected || d.Percent.HasValue ? d.SafePercent : 0;
         var track = new Border
         {
-            Height = 8, CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(Color.FromRgb(226, 232, 242)),
-            Margin = new Thickness(55, 10, 0, 0), ClipToBounds = true
+            Height = 10, CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(Color.FromRgb(226, 232, 242)),
+            Margin = new Thickness(55, 12, 0, 0), ClipToBounds = true
         };
         var barGrid = new Grid();
         barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(pct == 0 ? 0.01 : pct, GridUnitType.Star) });
         barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.01, 100 - pct), GridUnitType.Star) });
-        var fill = new Border { CornerRadius = new CornerRadius(4), Background = accentBrush };
+        var fill = new Border { CornerRadius = new CornerRadius(5), Background = accentBrush };
         Grid.SetColumn(fill, 0);
         barGrid.Children.Add(fill);
         track.Child = barGrid;
         if (d.Percent.HasValue || d.Asleep || offline) wrap.Children.Add(track);
 
-        // 底行：来源驱动 + 上次充电，右侧“历史记录”
-        var foot = new Grid { Margin = new Thickness(55, 9, 0, 0) };
+        // 底行：上次充电信息（如有）+ 右侧“历史记录”；不再显示协议/驱动来源
+        var footParts = new List<string>();
+        if (d.LastChargeText.Length > 0) footParts.Add(d.LastChargeText);
+        var foot = new Grid { Margin = new Thickness(55, footParts.Count > 0 ? 11 : 9, 0, 0) };
         foot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var footParts = new List<string>();
-        if (d.SourceLine.Length > 0) footParts.Add(d.SourceLine);
-        if (d.LastChargeText.Length > 0) footParts.Add(d.LastChargeText);
-        foot.Children.Add(new TextBlock
+        if (footParts.Count > 0)
         {
-            Text = string.Join(" · ", footParts), FontSize = 12, Foreground = Brush("#8A97AD"), VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 10, 0),
-            ToolTip = string.Join("\n", footParts)
-        });
+            foot.Children.Add(new TextBlock
+            {
+                Text = string.Join(" · ", footParts), FontSize = 13.5, Foreground = Brush("#8A97AD"), VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 10, 0),
+                ToolTip = string.Join("\n", footParts)
+            });
+        }
         var hist = new Button
         {
             Content = d.ChargeSessions.Count > 0 ? $"历史与充电记录（{d.ChargeSessions.Count}）" : "历史记录",
-            FontSize = 12.5, Padding = new Thickness(10, 4, 10, 4), Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center
+            FontSize = 13.5, Padding = new Thickness(12, 6, 12, 6), Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center
         };
         hist.SetResourceReference(Button.StyleProperty, "SmallGhostButton");
         hist.Click += (_, _) => OpenBatteryHistory(d);
@@ -3798,6 +4046,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         {
             Clipboard.SetText(info);
             TxtUpdateCheckStatus.Text = "版本信息已复制";
+            ShowSnack("版本信息已复制到剪贴板");
         }
         catch (Exception ex)
         {
@@ -3956,8 +4205,9 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         }
         if (freshNew > 0)
         {
-            string extra = cached > 0 ? $"；另有 {cached} 台休眠/未响应，仍显示缓存读数。" : "，页面和任务栏胶囊都已更新。";
-            ShowBatteryBanner(true, $"已从 {freshNew} 台设备读到新读数（{snap.ScanTime:HH:mm:ss}，耗时 {snap.PollMs} 毫秒）{extra}");
+            // 刷新成功不再弹绿色提示横幅：读数与轮询时间已经在上方更新，避免占地方。
+            BatteryBanner.Visibility = Visibility.Collapsed;
+            if (BatteryBannerActions != null) BatteryBannerActions.Visibility = Visibility.Collapsed;
         }
         else
         {
@@ -4656,7 +4906,10 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         if (_layoutCurrent.Success)
         {
             int w = _layoutCurrent.ScreenWidth, h = _layoutCurrent.ScreenHeight;
-            TxtLayoutSummary.Text = $"当前桌面：{_layoutCurrent.Icons.Count} 个图标 · {w} × {h}";
+            string screenText = _layoutCurrent.MultiMonitor
+                ? $"{w} × {h}（多屏虚拟桌面 {_layoutCurrent.VirtualWidth} × {_layoutCurrent.VirtualHeight}）"
+                : $"{w} × {h}";
+            TxtLayoutSummary.Text = $"当前桌面：{_layoutCurrent.Icons.Count} 个图标 · {screenText}";
             int exactSaved = _layouts.Count(l => l.Icons.Count > 0 && l.MatchesResolution(w, h));
             var autoTarget = DesktopLayoutRules.PickForAutoRestore(_layouts, _layoutBaselines, w, h);
             string targetText = autoTarget != null
@@ -5198,29 +5451,55 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         TxtUsageHint.Visibility = Visibility.Visible;
     }
 
+    private static (int NetFresh, int NetCached, int Local) CountQuotaSources(IEnumerable<ProviderQuota> quotas)
+    {
+        int netFresh = 0, netCached = 0, local = 0;
+        foreach (var q in quotas)
+        {
+            if (!q.IsLive) continue;
+            if (!q.NetworkLive) local++;
+            else if (q.IsStaleCache) netCached++;
+            else netFresh++;
+        }
+        return (netFresh, netCached, local);
+    }
+
     private void ApplyUsageView(AiUsageSnapshot snap, UsageViewPhase phase = UsageViewPhase.Fresh, string? netError = null)
     {
         if (TxtUsageUpdated != null)
         {
-            int liveCount = snap.Quotas.Count(q => q.IsLive);
+            var (netFresh, netCached, localLive) = CountQuotaSources(snap.Quotas);
             string cacheAt = snap.NetworkQuotas.Count > 0 && snap.NetworkQuotas.Max(q => q.FetchedAt) != default
                 ? snap.NetworkQuotas.Max(q => q.FetchedAt).ToString("HH:mm:ss")
                 : snap.ScannedAt.ToString("HH:mm:ss");
             switch (phase)
             {
                 case UsageViewPhase.CachedRefreshing:
-                    TxtUsageUpdated.Text = $"缓存于 {cacheAt} · 正在刷新实时额度…";
+                    TxtUsageUpdated.Text = $"缓存于 {cacheAt} · 正在刷新联网额度…";
                     SetUsageHint(snap.NetworkQuotas.Count > 0
-                        ? $"当前显示的是 {cacheAt} 的缓存，实时额度正在联网刷新，完成后会自动更新。"
-                        : "本机记录已显示；首次实时额度正在联网查询，通常需要几秒…", "#B86E00");
+                        ? $"当前显示的是 {cacheAt} 的缓存，联网额度正在刷新，完成后会自动更新。"
+                        : "本机记录已显示；正在联网查询额度，通常需要几秒…", "#B86E00");
                     break;
                 case UsageViewPhase.CacheFailed:
-                    TxtUsageUpdated.Text = $"缓存于 {cacheAt} · 实时刷新失败";
-                    SetUsageHint($"刷新失败：{netError ?? "网络不可用"} · 仍显示 {cacheAt} 的缓存，点「立即刷新」重试。", "#C93B48");
+                    bool hasNetCache = snap.NetworkQuotas.Count > 0;
+                    TxtUsageUpdated.Text = hasNetCache ? $"缓存于 {cacheAt} · 刷新失败" : $"最近读取 {snap.ScannedAt:HH:mm:ss} · 刷新失败";
+                    SetUsageHint(hasNetCache
+                        ? $"刷新失败：{netError ?? "网络不可用"} · 仍显示 {cacheAt} 的缓存，点「立即刷新」重试。"
+                        : $"刷新失败：{netError ?? "网络不可用"} · 点「立即刷新」重试。", "#C93B48");
                     break;
                 default:
-                    TxtUsageUpdated.Text = $"最近读取 {snap.ScannedAt:HH:mm:ss} · {liveCount} 个实时额度";
-                    SetUsageHint(liveCount > 0 ? "联网额度已刷新，均为最新" : "已读取本机数据，暂无联网额度", liveCount > 0 ? "#0E8F63" : "#5F6E8C");
+                    string srcText = (netFresh + netCached) > 0
+                        ? $"{netFresh} 个联网额度" + (netCached > 0 ? $" · {netCached} 个缓存" : "")
+                        : (localLive > 0 ? $"本机数据 {localLive} 项" : "暂无额度");
+                    TxtUsageUpdated.Text = $"最近读取 {snap.ScannedAt:HH:mm:ss} · {srcText}";
+                    if (netCached > 0)
+                        SetUsageHint($"部分平台暂时无法刷新（{netCached} 个），仍显示上次缓存；点「立即刷新」可重试。", "#B86E00");
+                    else if (netFresh > 0)
+                        SetUsageHint("联网额度已刷新，均为最新", "#0E8F63");
+                    else if (localLive > 0)
+                        SetUsageHint("已读取本机数据，尚未配置或登录联网平台", "#5F6E8C");
+                    else
+                        SetUsageHint("已读取本机记录，暂无联网额度", "#5F6E8C");
                     break;
             }
         }
@@ -5243,12 +5522,23 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         var snap = _usageSnap;
         if (snap == null) return;
         var errs = new List<string>();
+        var staleNames = new List<string>();
         foreach (var q in snap.Quotas)
+        {
             if (q.State == QuotaState.Error && q.Hint.Length > 0) errs.Add($"{q.Name}：{q.Hint}");
-        if (errs.Count == 0)
-            ShowUsageBanner(true, $"已刷新（{snap.ScannedAt:HH:mm:ss}），实时额度已更新。");
-        else
+            else if (q.IsStaleCache) staleNames.Add(q.Name);
+        }
+        var (netFresh, netCached, _) = CountQuotaSources(snap.Quotas);
+        if (staleNames.Count > 0)
+            ShowUsageBanner(false, $"部分平台未能刷新，仍显示上次缓存：{string.Join("、", staleNames)}" + (errs.Count > 0 ? "；" + string.Join("；", errs) : ""));
+        else if (errs.Count > 0)
             ShowUsageBanner(false, "部分平台未能刷新：" + string.Join("；", errs));
+        else if (netFresh > 0)
+            ShowUsageBanner(true, $"已刷新（{snap.ScannedAt:HH:mm:ss}），{netFresh} 个联网额度已更新。");
+        else if (netCached > 0)
+            ShowUsageBanner(false, "联网额度暂时无法刷新，仍显示上次缓存。");
+        else
+            ShowUsageBanner(true, $"已刷新（{snap.ScannedAt:HH:mm:ss}），已读取本机记录（暂无联网额度）。");
     }
 
     private void QuotaCapsule_Click(object sender, RoutedEventArgs e)
@@ -5334,9 +5624,13 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 2, 0, 0),
             });
         }
+        var (netFresh, netCached, localLive) = CountQuotaSources(snap.Quotas);
+        string sourceSummary = (netFresh + netCached) > 0
+            ? (netCached > 0 ? $"{netFresh} 个联网 · {netCached} 个缓存 · 已配置 {activeCount} 个" : $"{netFresh} 个联网额度 · 已配置 {activeCount} 个")
+            : (localLive > 0 ? $"{localLive} 个本机数据 · 已配置 {activeCount} 个" : "尚未配置平台");
         heading.Children.Add(new TextBlock
         {
-            Text = activeCount > 0 ? $"{live.Count} 个实时 · 已配置 {activeCount} 个" : "尚未配置平台",
+            Text = activeCount > 0 ? sourceSummary : "尚未配置平台",
             FontSize = 12.5, Foreground = Brush("#8A97AD"),
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 2, 0, 0),
         });
@@ -5358,7 +5652,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         {
             root.Children.Add(new TextBlock
             {
-                Text = "还没有读取到实时额度，点击下面「配置更多平台」登录或填写凭据即可点亮。", FontSize = 12.5,
+                Text = "还没有读取到额度，点击下面「配置更多平台」登录或填写凭据即可点亮。", FontSize = 12.5,
                 Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 10, 0, 0),
             });
         }
@@ -5367,7 +5661,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         {
             root.Children.Add(new TextBlock
             {
-                Text = "已配置，暂无实时额度", FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brush("#52627F"),
+                Text = "已配置，暂无可用额度", FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brush("#52627F"),
                 Margin = new Thickness(0, 18, 0, 0),
             });
             var wrap = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
@@ -5491,8 +5785,9 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         ProviderPickerDialog? picker = null;
         picker = new ProviderPickerDialog(this, quotas, async (id, action) =>
         {
-            await RefreshAfterProviderConfigAsync(id, action == ProviderConfigAction.Saved);
+            string result = await RefreshAfterProviderConfigAsync(id, action == ProviderConfigAction.Saved);
             picker?.UpdateQuotas(_usageSnap?.Quotas ?? new List<ProviderQuota>());
+            return result;
         });
         picker.ShowDialog();
     }
@@ -5544,8 +5839,10 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         });
         sp.Children.Add(new TextBlock
         {
-            Text = q.IsLive ? (q.HeadlineLabel.Length > 0 ? q.HeadlineLabel + (q.Plan.Length > 0 ? " · " + q.Plan : "") : q.Plan) : q.StatusText,
-            FontSize = 12, Foreground = Brush(q.IsLive ? "#5F6E8C" : "#8A97AD"), Margin = new Thickness(0, 1, 0, 0),
+            Text = q.IsLive
+                ? (q.HeadlineLabel.Length > 0 ? q.HeadlineLabel + (q.Plan.Length > 0 ? " · " + q.Plan : "") : q.Plan) + (q.IsStaleCache ? " · 上次缓存" : (q.NetworkLive ? "" : " · 本机"))
+                : q.StatusText,
+            FontSize = 12, Foreground = Brush(q.IsLive ? (q.IsStaleCache ? "#B86E00" : "#5F6E8C") : "#8A97AD"), Margin = new Thickness(0, 1, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
 
@@ -5565,9 +5862,11 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             sp.Children.Add(new Border { Height = 6, Margin = new Thickness(0, 10, 0, 0) });
         }
 
-        string detail = q.IsLive
-            ? (q.Windows.Count > 0 ? q.Windows[0].MetaText : q.DetailLine)
-            : (q.Hint.Length > 0 ? q.Hint : q.DetailLine);
+        string detail = q.IsStaleCache
+            ? q.Hint
+            : (q.IsLive
+                ? (q.Windows.Count > 0 ? q.Windows[0].MetaText : q.DetailLine)
+                : (q.Hint.Length > 0 ? q.Hint : q.DetailLine));
         if (detail.Length == 0) detail = q.DetailLine;
         sp.Children.Add(new TextBlock
         {
@@ -5594,7 +5893,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             _ = RefreshAfterProviderConfigAsync(id, dlg.Action == ProviderConfigAction.Saved);
     }
 
-    private async Task RefreshAfterProviderConfigAsync(string id, bool saved)
+    private async Task<string> RefreshAfterProviderConfigAsync(string id, bool saved)
     {
         try
         {
@@ -5603,16 +5902,40 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             var guide = AiQuotaConfig.Guide(id);
             string name = guide?.Name ?? id;
             var q = _usageSnap?.Quotas.FirstOrDefault(x => x.Id == id);
-            if (saved && q != null && q.State == QuotaState.Error)
-                ShowUsageBanner(false, $"{name}：{q.Hint}");
-            else if (saved)
-                ShowUsageBanner(true, $"已保存 {name} 的配置并刷新额度。");
-            else
-                ShowUsageBanner(true, $"已清除 {name} 的本机配置并刷新。");
+            if (!saved)
+            {
+                string cleared = $"{name} 的配置已清除。";
+                ShowUsageBanner(true, cleared);
+                return cleared;
+            }
+            if (guide != null && guide.IsNoteOnly)
+            {
+                string note = $"{name}：已保存备注（该平台没有公开额度接口，无法自动检测）。";
+                ShowUsageBanner(true, note);
+                return note;
+            }
+            if (q != null && q.IsLive)
+            {
+                string head = q.HeadlineLabel.Length > 0 ? $"{q.HeadlineLabel} {q.Headline}" : q.Headline;
+                string ok = $"{name}：检测成功，{head}" + (q.Plan.Length > 0 ? " · " + q.Plan : "");
+                ShowUsageBanner(true, ok);
+                return ok;
+            }
+            if (q != null && q.State == QuotaState.Error)
+            {
+                string fail = $"{name} 检测失败：{q.Hint}";
+                ShowUsageBanner(false, fail);
+                return fail;
+            }
+            string pending = $"{name}：已保存，暂未读取到数据" + (q != null && q.Hint.Length > 0 ? "：" + q.Hint : "");
+            ShowUsageBanner(id is "workbuddy" or "deepseek", pending);
+            return pending;
         }
         catch (Exception ex)
         {
-            ShowUsageBanner(false, "刷新额度失败：" + ex.Message);
+            string err = "刷新额度失败：" + ex.Message;
+            ShowUsageBanner(false, err);
+            return err;
         }
     }
 

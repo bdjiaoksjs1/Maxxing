@@ -29,6 +29,7 @@ public static class BackupService
     private static readonly string[] CoreFiles =
     {
         "settings.json", "history.json", "desktop-layouts.json", "desktop-auto-baseline.json",
+        "desktop-auto-baselines.json", "desktop-pre-restore.json",
         "ai-usage-manual.json", "usage-time.json",
     };
     private const string CredentialFile = "ai-provider-config.json";

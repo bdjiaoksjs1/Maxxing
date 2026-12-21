@@ -60,6 +60,10 @@ public sealed class ProviderQuota
     public List<QuotaWindow> Windows { get; set; } = new();
 
     [JsonIgnore] public bool IsLive => State == QuotaState.Ok;
+    /// <summary>数据来自联网检测（而不是 WorkBuddy / DeepSeek Harness 本机文件）。</summary>
+    [JsonIgnore] public bool NetworkLive { get; set; }
+    /// <summary>联网失败后沿用的上次缓存，不是本次新取到的结果。</summary>
+    [JsonIgnore] public bool IsStaleCache { get; set; }
     [JsonIgnore] public string CapsuleText => $"{ShortName} {Headline}";
     [JsonIgnore] public string TooltipText
     {
@@ -88,6 +92,8 @@ public sealed class NetworkQuotaResult
     public string Plan { get; set; } = "";
     public string DetailLine { get; set; } = "";
     public string Hint { get; set; } = "";
+    /// <summary>本次联网没有成功，内容是沿用上次成功抓取（FetchedAt 保持当时时间）。</summary>
+    public bool IsStale { get; set; }
     public List<QuotaWindow> Windows { get; set; } = new();
 }
 

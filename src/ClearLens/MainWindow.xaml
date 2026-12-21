@@ -415,7 +415,7 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <Button x:Name="BtnRescan" Grid.Row="1" Style="{StaticResource PrimaryButton}" Click="Rescan_Click" Height="42" Margin="16,4,16,2" FontSize="15" HorizontalContentAlignment="Center">
+                    <Button x:Name="BtnRescan" Grid.Row="1" Style="{StaticResource PrimaryButton}" Click="Rescan_Click" Height="42" Margin="16,4,16,2" FontSize="15" HorizontalContentAlignment="Center" ToolTip="重新扫描本机软件（F5）">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center"/>
                             <TextBlock x:Name="RescanLabel" Text="重新扫描" Margin="9,0,0,0" VerticalAlignment="Center"/>
@@ -426,12 +426,12 @@
                     <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,2,0,0">
                         <StackPanel Margin="0,0,0,6">
                             <TextBlock x:Name="NavGroupOverview" Style="{StaticResource NavGroupLabel}" Text="概览" Margin="24,4,0,2"/>
-                            <RadioButton x:Name="NavOverview" Style="{StaticResource NavRadio}" Tag="&#xE80F;" Checked="Nav_Checked">
+                            <RadioButton x:Name="NavOverview" Style="{StaticResource NavRadio}" Tag="&#xE80F;" Checked="Nav_Checked" ToolTip="总览（Ctrl+1）">
                                 <TextBlock Text="总览"/>
                             </RadioButton>
 
                             <TextBlock x:Name="NavGroupUpdate" Style="{StaticResource NavGroupLabel}" Text="更新"/>
-                            <RadioButton x:Name="NavVerified" Style="{StaticResource NavRadio}" Tag="&#xE896;" Checked="Nav_Checked">
+                            <RadioButton x:Name="NavVerified" Style="{StaticResource NavRadio}" Tag="&#xE896;" Checked="Nav_Checked" ToolTip="可更新（Ctrl+2）">
                                 <Grid>
                                     <TextBlock Text="可更新"/>
                                     <Border HorizontalAlignment="Right" Background="#E2F6EE" CornerRadius="10" Padding="8,1" VerticalAlignment="Center">
@@ -439,7 +439,7 @@
                                     </Border>
                                 </Grid>
                             </RadioButton>
-                            <RadioButton x:Name="NavUncertain" Style="{StaticResource NavRadio}" Tag="&#xE7BA;" Checked="Nav_Checked">
+                            <RadioButton x:Name="NavUncertain" Style="{StaticResource NavRadio}" Tag="&#xE7BA;" Checked="Nav_Checked" ToolTip="待确认（Ctrl+3）">
                                 <Grid>
                                     <TextBlock Text="待确认"/>
                                     <Border HorizontalAlignment="Right" Background="#FFF1D9" CornerRadius="10" Padding="8,1" VerticalAlignment="Center">
@@ -447,7 +447,7 @@
                                     </Border>
                                 </Grid>
                             </RadioButton>
-                            <RadioButton x:Name="NavIntercepted" Style="{StaticResource NavRadio}" Tag="&#xE733;" Checked="Nav_Checked">
+                            <RadioButton x:Name="NavIntercepted" Style="{StaticResource NavRadio}" Tag="&#xE733;" Checked="Nav_Checked" ToolTip="已拦截误报（Ctrl+4）">
                                 <Grid>
                                     <TextBlock Text="已拦截误报"/>
                                     <Border HorizontalAlignment="Right" Background="#FDE8EA" CornerRadius="10" Padding="8,1" VerticalAlignment="Center">
@@ -455,12 +455,12 @@
                                     </Border>
                                 </Grid>
                             </RadioButton>
-                            <RadioButton x:Name="NavHistory" Style="{StaticResource NavRadio}" Tag="&#xE81C;" Checked="Nav_Checked">
+                            <RadioButton x:Name="NavHistory" Style="{StaticResource NavRadio}" Tag="&#xE81C;" Checked="Nav_Checked" ToolTip="更新记录（Ctrl+5）">
                                 <TextBlock Text="更新记录"/>
                             </RadioButton>
 
                             <TextBlock x:Name="NavGroupLocal" Style="{StaticResource NavGroupLabel}" Text="本机软件"/>
-                            <RadioButton x:Name="NavGreen" Style="{StaticResource NavRadio}" Tag="&#xE7B8;" Checked="Nav_Checked">
+                            <RadioButton x:Name="NavGreen" Style="{StaticResource NavRadio}" Tag="&#xE7B8;" Checked="Nav_Checked" ToolTip="绿色版（Ctrl+6）">
                                 <Grid>
                                     <TextBlock Text="绿色版"/>
                                     <Border HorizontalAlignment="Right" Background="#DFF5F7" CornerRadius="10" Padding="8,1" VerticalAlignment="Center">
@@ -468,10 +468,10 @@
                                     </Border>
                                 </Grid>
                             </RadioButton>
-                            <RadioButton x:Name="NavPicks" Style="{StaticResource NavRadio}" Tag="&#xE734;" Checked="Nav_Checked">
+                            <RadioButton x:Name="NavPicks" Style="{StaticResource NavRadio}" Tag="&#xE734;" Checked="Nav_Checked" ToolTip="软件推荐（Ctrl+7）">
                                 <TextBlock Text="软件推荐"/>
                             </RadioButton>
-                            <RadioButton x:Name="NavBattery" Style="{StaticResource NavRadio}" Tag="&#xE83F;" Checked="Nav_Checked">
+                            <RadioButton x:Name="NavBattery" Style="{StaticResource NavRadio}" Tag="&#xE83F;" Checked="Nav_Checked" ToolTip="外设电量（Ctrl+8）">
                                 <Grid>
                                     <TextBlock Text="外设电量"/>
                                     <Border HorizontalAlignment="Right" Background="#E8F0FF" CornerRadius="10" Padding="8,1" VerticalAlignment="Center">
@@ -481,7 +481,7 @@
                             </RadioButton>
 
                             <TextBlock x:Name="NavGroupTools" Style="{StaticResource NavGroupLabel}" Text="桌面与工具"/>
-                            <RadioButton x:Name="NavRelease" Style="{StaticResource NavRadio}" Tag="&#xE72E;" Checked="Nav_Checked">
+                            <RadioButton x:Name="NavRelease" Style="{StaticResource NavRadio}" Tag="&#xE72E;" Checked="Nav_Checked" ToolTip="解除占用（Ctrl+9）">
                                 <TextBlock Text="解除占用"/>
                             </RadioButton>
                             <RadioButton x:Name="NavLayout" Style="{StaticResource NavRadio}" Tag="&#xE8FD;" Checked="Nav_Checked">
@@ -499,7 +499,7 @@
                     <!-- 固定底部导航：不随中间列表滚动，窗口再矮也能点到设置/关于 -->
                     <Border Grid.Row="3" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="0,1,0,0" Padding="0,4,0,2" Margin="0,0,0,0">
                         <StackPanel>
-                            <RadioButton x:Name="NavSettings" Style="{StaticResource NavRadio}" Tag="&#xE713;" Checked="Nav_Checked">
+                            <RadioButton x:Name="NavSettings" Style="{StaticResource NavRadio}" Tag="&#xE713;" Checked="Nav_Checked" ToolTip="设置（Ctrl+0）">
                                 <TextBlock Text="设置"/>
                             </RadioButton>
                             <RadioButton x:Name="NavAbout" Style="{StaticResource NavRadio}" Tag="&#xE946;" Checked="Nav_Checked">
@@ -735,7 +735,7 @@
                             <CheckBox x:Name="CheckAll" Grid.Column="0" Style="{StaticResource RoundCheck}" Content="全选" VerticalAlignment="Center" Click="CheckAll_Click"/>
                             <TextBlock x:Name="TxtSelected" Grid.Column="1" Text="已选 0 项" FontSize="14" Foreground="#5F6E8C" Margin="18,0,0,0" VerticalAlignment="Center"/>
                             <Grid Grid.Column="2" Width="280" HorizontalAlignment="Right" Margin="0,0,12,0">
-                                <TextBox x:Name="SearchBox" Style="{StaticResource SearchBox}" TextChanged="SearchBox_TextChanged"/>
+                                <TextBox x:Name="SearchBox" Style="{StaticResource SearchBox}" TextChanged="SearchBox_TextChanged" ToolTip="输入软件名称或 winget ID 筛选（Ctrl+F 聚焦，Esc 清空）"/>
                                 <TextBlock Text="搜索软件名称或 ID" Foreground="#8A97B0" FontSize="14" VerticalAlignment="Center" Margin="15,0,0,0" IsHitTestVisible="False">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
@@ -746,7 +746,23 @@
                                         </Style>
                                     </TextBlock.Style>
                                 </TextBlock>
-                                <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="#8A97B0" HorizontalAlignment="Right" Margin="0,0,13,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                <TextBlock x:Name="SearchMagnifier" Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="#8A97B0" HorizontalAlignment="Right" Margin="0,0,13,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                <Button x:Name="BtnClearSearch" Width="28" Height="28" HorizontalAlignment="Right" Margin="0,0,4,0" VerticalAlignment="Center"
+                                        Click="ClearSearch_Click" Visibility="Collapsed" Cursor="Hand" Focusable="False" ToolTip="清空搜索 (Esc)" AutomationProperties.Name="清空搜索">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="bd" Background="#00000000" CornerRadius="14">
+                                                <TextBlock x:Name="ico" Text="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" Foreground="#8A97B0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="bd" Property="Background" Value="#E6ECF7"/>
+                                                    <Setter TargetName="ico" Property="Foreground" Value="#4E5D7A"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
                             </Grid>
                             <Button x:Name="BtnUpdateSelected" Grid.Column="3" Style="{StaticResource PrimaryButton}" Content="更新所选" Click="UpdateSelected_Click" IsEnabled="False" Padding="20,10"/>
                         </Grid>
@@ -761,6 +777,10 @@
                                 </Border>
                                 <TextBlock x:Name="TxtEmptyVerifiedTitle" Text="全部已是最新" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,16,0,0"/>
                                 <TextBlock x:Name="TxtEmptyVerifiedSub" Text="本次扫描没有发现通过核验的可用更新。" FontSize="14.5" Foreground="#5F6E8C" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,0">
+                                    <Button x:Name="BtnEmptyClearSearch" Style="{StaticResource GhostButton}" Content="清空搜索" Click="ClearSearch_Click" Visibility="Collapsed" Padding="18,8" Margin="0,0,8,0"/>
+                                    <Button x:Name="BtnEmptyRescan" Style="{StaticResource GhostButton}" Content="重新扫描" Click="Rescan_Click" Padding="18,8" ToolTip="重新扫描本机软件（F5）"/>
+                                </StackPanel>
                             </StackPanel>
                         </Grid>
                     </Grid>
@@ -907,9 +927,6 @@
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="外设电量" FontSize="30" FontWeight="Bold"/>
-                                            <Border Background="#E8F0FF" CornerRadius="12" Padding="12,5" Margin="14,5,0,0" VerticalAlignment="Center">
-                                                <TextBlock Text="原生 HID 直读" FontSize="13.5" FontWeight="SemiBold" Foreground="#1E52D6"/>
-                                            </Border>
                                             <TextBlock x:Name="BatteryInfoHint" Style="{StaticResource InfoHint}" FontSize="15" Margin="10,6,0,0" VerticalAlignment="Center">
                                                 <TextBlock.ToolTip>
                                                     <ToolTip Style="{StaticResource CapsuleToolTip}" Content="常规每 30 秒查询一次；启动、睡眠唤醒、设备插拔后按 3–15 秒加密追查。电量采样约 30 分钟一条，本机保留 30 天。设备休眠或未连接时显示最后已知读数；长时间没有新读数会标注延迟或已过期。"/>
@@ -919,32 +936,29 @@
                                     </StackPanel>
                                 </Grid>
 
-                                <!-- 总览工具条 -->
-                                <Border x:Name="BatteryToolbarCard" Style="{StaticResource GlassCard}" Padding="24,18" Margin="0,0,0,14">
-                                    <StackPanel>
-                                        <Grid x:Name="BatteryToolbarGrid">
-                                            <Grid.RowDefinitions>
-                                                <RowDefinition Height="Auto"/>
-                                                <RowDefinition Height="Auto"/>
-                                            </Grid.RowDefinitions>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock x:Name="TxtBatterySummary" Grid.Row="0" Grid.Column="0" Text="正在查询外设电量…" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                                            <WrapPanel x:Name="BatteryToolbarActions" Grid.Row="0" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                                <Button x:Name="BtnBatteryThreshold" Style="{StaticResource GhostButton}" Content="低电提醒 20%" Click="BatteryThreshold_Click" Padding="12,9"/>
-                                                <TextBlock Text="任务栏胶囊" FontSize="14" Foreground="#4E5D7A" VerticalAlignment="Center" Margin="10,0,8,0"/>
-                                                <CheckBox x:Name="ChkBatteryCapsule" Style="{StaticResource ToggleSwitch}" Click="BatteryCapsule_Click" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                                <TextBlock Text="透明底色" FontSize="13.5" Foreground="#4E5D7A" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                <CheckBox x:Name="ChkBatteryCapsuleTransparent" Style="{StaticResource ToggleSwitch}" Checked="CapsuleTransparency_Toggled" Unchecked="CapsuleTransparency_Toggled" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="默认透明底色；关闭后恢复原来的深色胶囊底（也可以右键任务栏胶囊切换）"/>
-                                                <Button x:Name="BtnBatteryClear" Style="{StaticResource GhostButton}" Content="清除历史" Click="BatteryClearHistory_Click" Padding="12,9"/>
-                                                <Button x:Name="BtnBatteryExport" Style="{StaticResource GhostButton}" Content="导出 CSV" Click="BatteryExport_Click" Padding="12,9" Margin="6,0,0,0"/>
-                                                <Button x:Name="BtnBatteryRefresh" Style="{StaticResource PrimaryButton}" Content="立即查询" Click="BatteryRefresh_Click" Margin="6,0,0,0" Padding="16,9"/>
-                                            </WrapPanel>
-                                        </Grid>
-                                        <TextBlock x:Name="TxtBatteryUpdated" Text="" FontSize="12.5" Foreground="#7F8CA6" Margin="0,7,0,0" TextWrapping="Wrap"/>
-                                    </StackPanel>
+                                <!-- 总览工具条：宽窗口单行排布，窄窗口自动折行 -->
+                                <Border x:Name="BatteryToolbarCard" Style="{StaticResource GlassCard}" Padding="24,16" Margin="0,0,0,14">
+                                    <Grid x:Name="BatteryToolbarGrid">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="TxtBatteryUpdated" Grid.Row="0" Grid.Column="0" Text="" FontSize="13.5" Foreground="#7F8CA6" VerticalAlignment="Center" Margin="0,0,16,0" TextWrapping="Wrap"/>
+                                        <WrapPanel x:Name="BatteryToolbarActions" Grid.Row="0" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button x:Name="BtnBatteryThreshold" Style="{StaticResource GhostButton}" Content="低电提醒 20%" Click="BatteryThreshold_Click" Padding="12,9" Margin="0,0,0,0"/>
+                                            <TextBlock Text="任务栏胶囊" FontSize="14" Foreground="#4E5D7A" VerticalAlignment="Center" Margin="10,0,8,0"/>
+                                            <CheckBox x:Name="ChkBatteryCapsule" Style="{StaticResource ToggleSwitch}" Click="BatteryCapsule_Click" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                            <TextBlock Text="透明底色" FontSize="13.5" Foreground="#4E5D7A" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <CheckBox x:Name="ChkBatteryCapsuleTransparent" Style="{StaticResource ToggleSwitch}" Checked="CapsuleTransparency_Toggled" Unchecked="CapsuleTransparency_Toggled" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="默认透明底色；关闭后恢复原来的深色胶囊底（也可以右键任务栏胶囊切换）"/>
+                                            <Button x:Name="BtnBatteryClear" Style="{StaticResource GhostButton}" Content="清除历史" Click="BatteryClearHistory_Click" Padding="12,9"/>
+                                            <Button x:Name="BtnBatteryExport" Style="{StaticResource GhostButton}" Content="导出 CSV" Click="BatteryExport_Click" Padding="12,9" Margin="6,0,0,0"/>
+                                            <Button x:Name="BtnBatteryRefresh" Style="{StaticResource PrimaryButton}" Content="立即查询" Click="BatteryRefresh_Click" Margin="6,0,0,0" Padding="16,9"/>
+                                        </WrapPanel>
+                                    </Grid>
                                 </Border>
 
                                 <!-- 操作提示横幅 -->
@@ -984,8 +998,8 @@
                                     <Border Width="84" Height="84" CornerRadius="42" Background="#E8F0FF" HorizontalAlignment="Center">
                                         <TextBlock Text="&#xE83F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="34" Foreground="#2F6BFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
-                                    <TextBlock Text="还没有读到外设电量" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,16,0,0"/>
-                                    <TextBlock x:Name="TxtBatteryEmptySub" Text="" FontSize="14.5" Foreground="#5F6E8C" HorizontalAlignment="Center" Margin="0,8,0,0" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="640"/>
+                                    <TextBlock Text="还没有读到外设电量" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,16,0,0"/>
+                                    <TextBlock x:Name="TxtBatteryEmptySub" Text="" FontSize="15.5" Foreground="#5F6E8C" HorizontalAlignment="Center" Margin="0,8,0,0" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="640"/>
                                 </StackPanel>
 
                                 </StackPanel>
@@ -1366,11 +1380,11 @@
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="AI 额度" FontSize="30" FontWeight="Bold" VerticalAlignment="Center"/>
                                         <Border Background="#E8F0FF" CornerRadius="12" Padding="12,5" Margin="14,5,0,0" VerticalAlignment="Center">
-                                            <TextBlock Text="多平台实时" FontSize="13.5" FontWeight="SemiBold" Foreground="#1E52D6"/>
+                                            <TextBlock Text="多平台额度" FontSize="13.5" FontWeight="SemiBold" Foreground="#1E52D6"/>
                                         </Border>
                                         <TextBlock Style="{StaticResource InfoHint}" FontSize="15" Margin="10,6,0,0" VerticalAlignment="Center">
                                             <TextBlock.ToolTip>
-                                                <ToolTip Style="{StaticResource CapsuleToolTip}" Content="点击任意平台可配置 API Key、登录令牌或数据目录，配置只保存在本机。&#x0a;WorkBuddy：读取本机 workbuddy.db 的会话额度与插件余额缓存，可自定义数据目录。&#x0a;DeepSeek Harness：读取本地会话 token 与客户端余额缓存，成本按本机价目表估算，不是官方账单。&#x0a;豆包：优先读取火山方舟 arkcli / ARK_API_KEY 的 Coding Plan 额度；个人额度没有公开接口，未配置时使用手动记账。&#x0a;实时接口：Codex、Gemini、Claude Code、GitHub Copilot、Cursor、Kimi、OpenRouter，可直接填写令牌或 API Key。&#x0a;更多平台：通义千问、智谱 GLM、MiniMax、Grok、Windsurf、TRAE CN、Qoder、腾讯 CodeBuddy、Antigravity、Cline，可检测本机客户端或手动标记为已配置。"/>
+                                                <ToolTip Style="{StaticResource CapsuleToolTip}" Content="点击任意平台可配置，配置只保存在本机。&#x0a;本机数据（不联网）：WorkBuddy 读取本机 workbuddy.db 的会话额度与插件余额缓存；DeepSeek Harness 读取本地会话 token 与客户端余额缓存，成本按本机价目表估算，不是官方账单；豆包个人额度没有公开接口，支持手动记账。&#x0a;联网查询（12 个）：Codex、Gemini、Claude Code、GitHub Copilot、Cursor、Kimi、OpenRouter、DeepSeek、智谱 GLM、MiniMax、豆包方舟，以及需要 Management Key + Team ID 的 Grok。查询失败时沿用上次缓存会标注缓存时间，不会伪装成实时数据。&#x0a;仅保存备注（不联网检测）：通义千问、Windsurf、TRAE CN、Qoder、腾讯 CodeBuddy、Antigravity、Cline。"/>
                                             </TextBlock.ToolTip>
                                         </TextBlock>
                                     </StackPanel>
@@ -1479,7 +1493,7 @@
                                             <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Text="&#xE7BA;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="#B86E00" FontSize="16" VerticalAlignment="Top" Margin="0,3,0,0"/>
-                                        <TextBlock Grid.Column="1" Text="按前台窗口计时，空闲两分钟自动暂停；不拆分浏览器内的网站时长。" FontSize="13.5" Foreground="#7A5208" TextWrapping="Wrap" LineHeight="22" Margin="11,0,0,0"/>
+                                        <TextBlock Grid.Column="1" Text="按前台窗口计时，只在 Maxxing 运行时记录，空闲两分钟自动暂停；不记录 Maxxing 自身，不拆分浏览器内的网站时长；数据只保留最近 180 天。" FontSize="13.5" Foreground="#7A5208" TextWrapping="Wrap" LineHeight="22" Margin="11,0,0,0"/>
                                     </Grid>
                                 </Border>
                             </StackPanel>
@@ -1618,6 +1632,20 @@
                                 </Border>
 
                                 <Border Style="{StaticResource GlassCard}" Padding="24,20" Margin="0,0,0,14">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,20,0">
+                                            <TextBlock Text="键盘快捷键" FontSize="17" FontWeight="SemiBold"/>
+                                            <TextBlock Text="Ctrl+F 搜索软件，F5 重新扫描，Esc 取消扫描或清空搜索，Ctrl+1~9 快速切换页面。" FontSize="14" Foreground="#4E5D7A" TextWrapping="Wrap" LineHeight="22" Margin="0,6,0,0"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Style="{StaticResource GhostButton}" Content="快捷键一览 (F1)" VerticalAlignment="Center" Click="ShowShortcuts_Click"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border Style="{StaticResource GlassCard}" Padding="24,20" Margin="0,0,0,14">
                                     <StackPanel>
                                         <TextBlock Text="数据与隐私" FontSize="17" FontWeight="SemiBold"/>
                                         <TextBlock Text="扫描结果、设置、电量与 AI 额度只保存在本机，不会上传。错误日志只写在本机 logs 目录，可一键导出不含隐私的诊断包。" FontSize="14" Foreground="#4E5D7A" TextWrapping="Wrap" LineHeight="22" Margin="0,6,0,10"/>
@@ -1681,7 +1709,7 @@
                                             <TextBlock Style="{StaticResource InfoHint}" FontSize="15" Margin="10,4,0,0" VerticalAlignment="Center">
                                                 <TextBlock.ToolTip>
                                                     <ToolTip Style="{StaticResource CapsuleToolTip}" MaxWidth="480">
-                                                        <TextBlock TextWrapping="Wrap" LineHeight="20" Text="更新核验：综合联网清单、应用自身版本信息、主程序文件版本与注册表，分为可更新、待确认、已拦截误报；绿色版单独归类。&#x0a;解除占用：先查清占用者，由你勾选处理；后台占用哨兵可监控常被占用的目录。&#x0a;外设电量：原生 HID 直读鼠标、键盘、耳机、手柄电量与历史。&#x0a;AI 额度：覆盖 20 个常见 AI Agent 平台，点击任意平台可填写 API Key、令牌或数据目录，10 个平台支持实时额度，并在任务栏显示胶囊。&#x0a;其他：桌面布局、使用时长、软件推荐。所有数据与凭据只保存在本机应用数据目录，不会上传，也不会随安装包分发。"/>
+                                                        <TextBlock TextWrapping="Wrap" LineHeight="20" Text="更新核验：综合联网清单、应用自身版本信息、主程序文件版本与注册表，分为可更新、待确认、已拦截误报；绿色版单独归类。&#x0a;解除占用：先查清占用者，由你勾选处理；后台占用哨兵可监控常被占用的目录。&#x0a;外设电量：原生 HID 直读鼠标、键盘、耳机、手柄电量与历史。&#x0a;AI 额度：覆盖 20 个常见 AI Agent 平台，其中 12 个可联网查询额度或余额，其余平台读取本机数据或只保存备注，并在任务栏显示胶囊。&#x0a;使用时长：按前台窗口计时，仅在 Maxxing 运行时记录，空闲两分钟自动暂停，只保留最近 180 天。&#x0a;其他：桌面布局、软件推荐。所有数据与凭据只保存在本机应用数据目录，不会上传，也不会随安装包分发。"/>
                                                     </ToolTip>
                                                 </TextBlock.ToolTip>
                                             </TextBlock>
@@ -1723,6 +1751,8 @@
                                 <TextBlock x:Name="TxtScanStage" Text="准备中…" FontSize="15" Foreground="#4E5D7A" HorizontalAlignment="Center" Margin="0,10,0,0" TextAlignment="Center" TextWrapping="Wrap"/>
                                 <ProgressBar x:Name="ScanBar" Style="{StaticResource SlimProgress}" Value="0" Maximum="100" Margin="0,22,0,0" Height="7" Background="#DDE7F7" Foreground="#2F6BFF"/>
                                 <TextBlock x:Name="TxtScanDetail" Text="" FontSize="13" Foreground="#8A97AD" HorizontalAlignment="Center" Margin="0,10,0,0" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                <Button x:Name="BtnScanCancel" Style="{StaticResource GhostButton}" Content="取消扫描" Click="BtnScanCancel_Click" HorizontalAlignment="Center" Margin="0,20,0,0" Padding="20,9" ToolTip="停止本次扫描，保留上一次结果（Esc）"/>
+                                <TextBlock Text="按 Esc 也可以取消" FontSize="12.5" Foreground="#8A97AD" HorizontalAlignment="Center" Margin="0,8,0,0"/>
                             </StackPanel>
                         </Border>
                     </Border>
@@ -1922,6 +1952,21 @@
 
                 </Grid>
             </Grid>
+
+            <!-- ==================== 轻提示 ==================== -->
+            <Border x:Name="SnackBar" Grid.ColumnSpan="2" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="20,0,20,26" Panel.ZIndex="90"
+                    Background="#F216213A" CornerRadius="18" Padding="16,11" BorderBrush="#33FFFFFF" BorderThickness="1" IsHitTestVisible="False" Opacity="0">
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="SnackShift" Y="10"/>
+                </Border.RenderTransform>
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="24" ShadowDepth="6" Direction="270" Opacity="0.22" Color="#0B1530"/>
+                </Border.Effect>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="SnackIcon" Text="&#xE930;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="#8FE3C3" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="SnackText" Text="" FontSize="14" Foreground="#FFFFFF" Margin="9,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="560"/>
+                </StackPanel>
+            </Border>
         </Grid>
     </Grid>
 </Window>

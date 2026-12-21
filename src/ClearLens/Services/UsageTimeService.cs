@@ -38,7 +38,6 @@ public static class UsageTimeService
 {
     private static readonly object Gate = new();
     private static Dictionary<string, DayUsage> _days = new(StringComparer.Ordinal);
-    private static readonly Dictionary<uint, string> ProcCache = new();
     private static bool _loaded;
     private static bool _dirty;
     private static DateTime _lastSave = DateTime.MinValue;
@@ -73,7 +72,23 @@ public static class UsageTimeService
                     {
                         foreach (var kv in raw)
                         {
-                            if (kv.Value?.Hours is not { Length: 24 }) kv.Value!.Hours = new double[24];
+                            if (kv.Value?.Hours is not { Length: 24 }) { if (kv.Value != null) kv.Value.Hours = new double[24]; }
+                            if (kv.Value == null) continue;
+                            kv.Value.Apps ??= new Dictionary<string, UsageEntry>(StringComparer.OrdinalIgnoreCase);
+                            // 旧版把开发版（Maxxing-Dev）自身也记了进去，读取时顺手清掉这类记录，避免占着“最常使用”。
+                            bool removedSelf = false;
+                            foreach (var selfKey in kv.Value.Apps.Keys.Where(k => k.StartsWith("maxxing", StringComparison.OrdinalIgnoreCase) || k.StartsWith("clearlens", StringComparison.OrdinalIgnoreCase)).ToList())
+                            {
+                                kv.Value.Apps.Remove(selfKey);
+                                removedSelf = true;
+                            }
+                            if (removedSelf)
+                            {
+                                double remain = kv.Value.Apps.Values.Sum(a => a.Seconds);
+                                double hoursSum = kv.Value.Hours.Sum();
+                                if (hoursSum > remain && hoursSum > 0)
+                                    for (int hi = 0; hi < 24; hi++) kv.Value.Hours[hi] *= remain / hoursSum;
+                            }
                             _days[kv.Key] = kv.Value;
                         }
                     }
@@ -223,15 +238,19 @@ public static class UsageTimeService
         }
     }
 
-    public static string ExportCsv(string targetPath)
+    public static string ExportCsv(string targetPath, DateTime? fromDate = null, DateTime? toDate = null)
     {
         Load();
         var sb = new StringBuilder();
         sb.AppendLine("日期,应用,进程,分类,时长秒,时长");
+        string? fromKey = fromDate?.Date.ToString("yyyy-MM-dd");
+        string? toKey = toDate?.Date.ToString("yyyy-MM-dd");
         lock (Gate)
         {
             foreach (var dayKey in _days.Keys.OrderBy(k => k, StringComparer.Ordinal))
             {
+                if (fromKey != null && string.CompareOrdinal(dayKey, fromKey) < 0) continue;
+                if (toKey != null && string.CompareOrdinal(dayKey, toKey) > 0) continue;
                 foreach (var kv in _days[dayKey].Apps.OrderByDescending(a => a.Value.Seconds))
                 {
                     sb.AppendLine(string.Join(',',
@@ -269,23 +288,18 @@ public static class UsageTimeService
             if (hwnd == IntPtr.Zero) return ("", "", "");
             GetWindowThreadProcessId(hwnd, out uint pid);
             if (pid == 0) return ("", "", "");
-            if (ProcCache.Count > 400) ProcCache.Clear();
-            if (!ProcCache.TryGetValue(pid, out var exe) || exe.Length == 0)
-            {
-                using var p = Process.GetProcessById((int)pid);
-                exe = p.ProcessName.ToLowerInvariant();
-                if (exe == "maxxing" || exe == "clearlens") return ("", "", "");
-                ProcCache[pid] = exe;
-                string path = "";
-                try { path = p.MainModule?.FileName ?? ""; } catch { }
-                string title = FriendlyName(exe, path);
-                ProcMeta[exe] = (title, path);
-                return (exe, title, path);
-            }
-            // 自身进程不记；缓存命中时也要拦，否则上一轮缓存下来的自己会被算进去。
-            if (exe == "maxxing" || exe == "clearlens") return ("", "", "");
-            var (n, fp) = ProcMeta.TryGetValue(exe, out var m) ? m : (exe, "");
-            return (exe, n, fp);
+            // 每次重新取进程名，避免进程退出后 PID 被复用导致把新进程错记到旧进程头上。
+            using var p = Process.GetProcessById((int)pid);
+            string exe = p.ProcessName.ToLowerInvariant();
+            // 稳定版进程名 Maxxing、开发版进程名 Maxxing-Dev，都算自身，不记入使用时长。
+            if (exe.StartsWith("maxxing", StringComparison.Ordinal) || exe.StartsWith("clearlens", StringComparison.Ordinal))
+                return ("", "", "");
+            if (ProcMeta.TryGetValue(exe, out var m)) return (exe, m.Name, m.Path);
+            string path = "";
+            try { path = p.MainModule?.FileName ?? ""; } catch { }
+            string title = FriendlyName(exe, path);
+            ProcMeta[exe] = (title, path);
+            return (exe, title, path);
         }
         catch
         {
@@ -342,10 +356,26 @@ public static class UsageCategory
 
     public static string Of(string exe, string name)
     {
-        var hay = (exe + " " + name).ToLowerInvariant();
+        string e = (exe ?? "").Trim().ToLowerInvariant();
+        string n = (name ?? "").Trim().ToLowerInvariant();
+        if (e.Length == 0 && n.Length == 0) return "其他";
+        // 先做进程名/标题的完全匹配，短词（et、qq、arc、xd…）只在完全一致时命中，避免子串误伤：
+        // 例如 SearchHost 不该因为含 arc 被归到“浏览”，QQ音乐不该因为含 qq 被归到“通讯”。
         foreach (var (category, keys) in Rules)
-            foreach (var key in keys)
-                if (hay.Contains(key, StringComparison.OrdinalIgnoreCase)) return category;
+            foreach (var raw in keys)
+            {
+                string key = raw.ToLowerInvariant();
+                if (e == key || n == key) return category;
+            }
+        var hay = e + " " + n;
+        foreach (var (category, keys) in Rules)
+            foreach (var raw in keys)
+            {
+                string key = raw.ToLowerInvariant();
+                // 长英文词（>=4）和中文名允许包含匹配，以覆盖 msedge / qqmusic / 剪映专业版 这类名字。
+                bool allowContains = key.Length >= 4 || key.Any(ch => ch >= 0x4e00);
+                if (allowContains && hay.Contains(key, StringComparison.OrdinalIgnoreCase)) return category;
+            }
         return "其他";
     }
 }

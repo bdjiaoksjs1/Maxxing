@@ -97,7 +97,7 @@ public sealed class ProviderConfigDialog : Window
         });
         titleStack.Children.Add(new TextBlock
         {
-            Text = "凭据用 Windows 账户加密（DPAPI）后只保存在本机，不会上传或随安装包分发", FontSize = 11.5,
+            Text = guide.IsNoteOnly ? "备注只保存在本机，不上传、不随安装包分发" : "凭据用 Windows 账户加密（DPAPI）后只保存在本机，不会上传或随安装包分发", FontSize = 11.5,
             Foreground = new SolidColorBrush(Color.FromRgb(0x8A, 0x97, 0xAD)), Margin = new Thickness(0, 3, 0, 0),
         });
         Grid.SetColumn(titleStack, 1);
@@ -127,6 +127,24 @@ public sealed class ProviderConfigDialog : Window
                 {
                     Text = guide.Guide, FontSize = 13, Foreground = new SolidColorBrush(Color.FromRgb(0x45, 0x55, 0x7A)),
                     TextWrapping = TextWrapping.Wrap, LineHeight = 20,
+                },
+            });
+        }
+
+        // 能力说明：明确告诉用户保存后会发生什么，避免“输入 Key 却只是标记已配置”的误导。
+        var cap = CapabilityInfo(guide);
+        if (cap.Text.Length > 0)
+        {
+            body.Children.Add(new Border
+            {
+                Margin = new Thickness(0, 8, 0, 0), CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(cap.NoteOnly ? Color.FromRgb(0xFF, 0xF6, 0xE5) : Color.FromRgb(0xEC, 0xF8, 0xF2)),
+                BorderBrush = new SolidColorBrush(cap.NoteOnly ? Color.FromRgb(0xF0, 0xD9, 0xA8) : Color.FromRgb(0xC5, 0xE7, 0xD5)),
+                BorderThickness = new Thickness(1), Padding = new Thickness(12, 8, 12, 8),
+                Child = new TextBlock
+                {
+                    Text = cap.Text, FontSize = 12, Foreground = new SolidColorBrush(cap.NoteOnly ? Color.FromRgb(0x8A, 0x5A, 0x12) : Color.FromRgb(0x1B, 0x6B, 0x48)),
+                    TextWrapping = TextWrapping.Wrap, LineHeight = 18,
                 },
             });
         }
@@ -198,7 +216,11 @@ public sealed class ProviderConfigDialog : Window
         Grid.SetColumn(btnCancel, 2);
         footer.Children.Add(btnCancel);
 
-        var btnSave = new Button { Content = "保存并刷新", Padding = new Thickness(18, 8, 18, 8), Margin = new Thickness(10, 0, 0, 0), IsDefault = true };
+        var btnSave = new Button
+        {
+            Content = guide.IsNoteOnly ? "保存记录" : (AiQuotaService.HasLiveFetch(guide.Id) ? "保存并检测" : "保存并读取"),
+            Padding = new Thickness(18, 8, 18, 8), Margin = new Thickness(10, 0, 0, 0), IsDefault = true,
+        };
         if (Application.Current?.TryFindResource("PrimaryButton") is Style primary) btnSave.Style = primary;
         btnSave.Click += (_, _) => Save();
         Grid.SetColumn(btnSave, 3);
@@ -215,6 +237,20 @@ public sealed class ProviderConfigDialog : Window
             else if (_txtKey != null) Keyboard.Focus(_txtKey);
             else if (_txtExtra != null) Keyboard.Focus(_txtExtra);
         };
+    }
+
+    private static (string Text, bool NoteOnly) CapabilityInfo(ProviderConfigGuide guide)
+    {
+        if (guide.IsNoteOnly)
+            return ("该平台没有公开的个人额度查询接口：这里只保存备注并标记为已配置，不会联网检测，也不会上传任何内容。", true);
+        if (guide.Id == "deepseek")
+        {
+            if (AiQuotaService.HasLiveFetch(guide.Id))
+                return ("填写 API Key 后点击「保存并检测」会立即调用 DeepSeek 官方余额接口；只填目录则读取本机 DeepSeek Harness 缓存。两项都留空不会保存。", false);
+        }
+        if (AiQuotaService.HasLiveFetch(guide.Id))
+            return ("保存后会立即用你填写的凭据联网检测；成功会显示实时额度/余额，凭据无效或接口不可用会直接显示具体原因。", false);
+        return ("保存后会从本机读取数据；如果本机还没有安装或登录对应程序，请先完成安装和登录。", false);
     }
 
     private bool KeyVisible => _pwdKey != null && _keyVisible;
@@ -340,7 +376,7 @@ public sealed class ProviderConfigDialog : Window
         string extra = (_txtExtra?.Text ?? "").Trim();
         bool empty = key.Length == 0 && extra.Length == 0;
         bool existing = AiQuotaConfig.Get(_guide.Id) != null;
-        bool requiresInput = _guide.Kind is "apikey" or "ark" or "local_data";
+        bool requiresInput = _guide.Kind is "apikey" or "ark" or "local_data" or "deepseek";
         if (empty && _guide.Kind != "presence")
         {
             // 已有配置却被留空保存：先确认，避免误把已保存的密钥清掉（取消后保留原配置，弹窗不关）。
@@ -359,13 +395,20 @@ public sealed class ProviderConfigDialog : Window
             }
             if (requiresInput)
             {
-                ShowError(_guide.Kind == "local_data" ? "请填写或选择数据目录，或点击取消。" : "请填写 API Key，或点击取消。");
+                ShowError(_guide.Kind == "local_data" ? "请填写或选择数据目录，或点击取消。"
+                    : _guide.Kind == "deepseek" ? "请填写 DeepSeek API Key 或选择数据目录，或点击取消。"
+                    : "请填写 API Key，或点击取消。");
                 return;
             }
         }
         if (_guide.Kind is "apikey" or "ark" && key.Length == 0)
         {
             ShowError("请填写 API Key，或点击取消。");
+            return;
+        }
+        if (_guide.ExtraRequired && extra.Length == 0)
+        {
+            ShowError("请填写 " + _guide.ExtraLabel + "，或点击取消。");
             return;
         }
         var cfg = new ProviderConfig { Id = _guide.Id, ApiKey = key, Extra = extra };

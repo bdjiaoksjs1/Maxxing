@@ -37,7 +37,7 @@ public static class PortableRules
     }
 
     private static readonly Regex BadExe = new(
-        @"(^install|^uninst|unins|uninstall|卸载|安装|修复|repair|setup|installer|set-?up|install[-_ ]|[-_ ]install|update|upgrader?|升级|更新|crash|report|helper|proxy|daemon|watchdog|elevate|bootstrap|redist|vcredist|telemetry|^vc_|dotnet|dxsetup|directx|^lmgrd|^ugslmd|^lmutil|^sh\.exe$|^7z|^rar|^zip|^python|^node\.exe$|^git-|^ffmpeg|^ffprobe|^qtwebengineprocess|^chrome_proxy|^notification_helper|^elevation_service|^old_|download|下载|备份|backup)",
+        @"(^install|^uninst|unins|uninstall|卸载|安装|修复|repair|setup|installer|set-?up|install[-_ ]|[-_ ]install|update|upgrader?|upgrade|升级|更新|crash|report|helper|proxy|daemon|watchdog|elevate|bootstrap|redist|vcredist|telemetry|^vc_|dotnet|dxsetup|directx|^lmgrd|^ugslmd|^lmutil|^sh\.exe$|^7z|^rar|^zip|^python|^node\.exe$|^git-|^ffmpeg|^ffprobe|^qtwebengineprocess|^chrome_proxy|^notification_helper|^elevation_service|^old_|download|下载|备份|backup|服务|service|svchost|detector|syncupgrade|注册机|补丁|破解|替换文件|patch|crack|keygen|trainer)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     /// <summary>可执行文件名是否像安装器 / 卸载器 / 后台辅助组件，而非主程序。</summary>
@@ -53,7 +53,7 @@ public static class PortableRules
     }
 
     private static readonly Regex BadProduct = new(
-        @"(installer|uninstall|updater|update|setup|licen[cs]ing|licen[cs]e|daemon|redistributable|runtime|driver|microsoft®? windows|windows®? operating system|crash|helper|telemetry)",
+        @"(installer|uninstall|updater|update|setup|licen[cs]ing|licen[cs]e|daemon|redistributable|runtime|driver|microsoft®? windows|windows®? operating system|crash|helper|telemetry|service|服务|syncupgrade|注册机|补丁|破解|patch|crack|keygen)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     public static bool IsBadProductName(string? name)

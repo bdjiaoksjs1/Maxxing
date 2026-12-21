@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text.Json;
 using System.Threading;
 using System.Windows;
+using System.Windows.Input;
 using ClearLens.Models;
 using ClearLens.Services;
 using ClearLens.Services.Battery;
@@ -732,6 +733,32 @@ public partial class App : Application
         Check("额度解析：OpenRouter 余额与百分比", orr.State == QuotaState.Ok && orr.Headline == "$15.00" && Math.Abs((orr.Percent ?? 0) - 75) < 0.001 && orr.Windows[0].Detail == "$15.00 / $20.00");
         var orKey = AiQuotaService.ParseOpenRouterKey("{\"data\":{\"limit\":10,\"usage\":2.5,\"limit_remaining\":7.5}}");
         Check("额度解析：OpenRouter /key 限额", orKey.State == QuotaState.Ok && orKey.Headline == "$7.50" && Math.Abs((orKey.Percent ?? 0) - 75) < 0.001);
+        var dsBal = AiQuotaService.ParseDeepSeekBalance("{\"is_available\":true,\"balance_infos\":[{\"currency\":\"CNY\",\"total_balance\":\"110.00\",\"granted_balance\":\"10.00\",\"topped_up_balance\":\"100.00\"}]}");
+        Check("额度解析：DeepSeek 官方余额", dsBal.State == QuotaState.Ok && dsBal.Headline == "¥110.00" && dsBal.HeadlineLabel == "余额" && dsBal.Windows.Count == 3 && dsBal.Windows[0].Detail == "¥110.00");
+        var mmPlan = AiQuotaService.ParseMinimaxPlan("{\"model_remains\":[{\"model_name\":\"general\",\"current_interval_remaining_percent\":88,\"current_weekly_remaining_percent\":93,\"end_time\":1893456000000,\"weekly_end_time\":1893974400000}],\"base_resp\":{\"status_code\":0,\"status_msg\":\"success\"}}");
+        Check("额度解析：MiniMax Token Plan 5 小时/每周", mmPlan.State == QuotaState.Ok && mmPlan.Windows.Count == 2 && Math.Abs(mmPlan.Windows[0].RemainingPercent - 88) < 0.001 && Math.Abs(mmPlan.Windows[1].RemainingPercent - 93) < 0.001 && mmPlan.Headline == "88%" && mmPlan.Windows[0].ResetAt.HasValue);
+        var mmPlanOld = AiQuotaService.ParseMinimaxPlan("{\"model_remains\":[{\"model_name\":\"general\",\"current_interval_total_count\":100,\"current_interval_usage_count\":25}]}");
+        Check("额度解析：MiniMax 旧版计数结构兼容", mmPlanOld.State == QuotaState.Ok && Math.Abs(mmPlanOld.Windows[0].RemainingPercent - 75) < 0.001);
+        var mmBal = AiQuotaService.ParseMinimaxBalance("{\"account_balance\":{\"available_amount\":\"12.34\",\"currency\":\"USD\"}}");
+        Check("额度解析：MiniMax 按量余额回退", mmBal.State == QuotaState.Ok && mmBal.Headline == "$12.34");
+        var zpQ = AiQuotaService.ParseZhipuQuota("{\"code\":200,\"success\":true,\"data\":{\"level\":\"pro\",\"limits\":[{\"type\":\"TOKENS_LIMIT\",\"unit\":3,\"number\":5,\"percentage\":35,\"nextResetTime\":1893456000000},{\"type\":\"TOKENS_LIMIT\",\"unit\":6,\"number\":1,\"percentage\":60},{\"type\":\"TIME_LIMIT\",\"unit\":5,\"percentage\":10}]}}");
+        Check("额度解析：智谱 GLM Coding Plan 5 小时/每周/MCP", zpQ.State == QuotaState.Ok && zpQ.Windows.Count == 3 && zpQ.Windows[0].Label == "5 小时" && Math.Abs(zpQ.Windows[0].RemainingPercent - 65) < 0.001 && zpQ.Windows[1].Label == "每周" && Math.Abs(zpQ.Windows[1].RemainingPercent - 40) < 0.001 && zpQ.Windows[2].Label == "MCP 月度" && zpQ.Headline == "65%" && zpQ.Plan.Contains("Pro"));
+        var xaiBal = AiQuotaService.ParseGrokBalance("{\"total\":{\"val\":-2433,\"currency\":\"USD\"}}");
+        Check("额度解析：xAI 管理接口预付余额", xaiBal.State == QuotaState.Ok && xaiBal.Headline == "$24.33" && xaiBal.Windows.Count == 1);
+        Check("额度解析：智谱 HTTP 200 包体里的 code=401 识别为 Key 无效", AiQuotaService.IsAuthFailureBody("{\"code\":401,\"msg\":\"令牌已过期或验证不正确\",\"success\":false}"));
+        Check("额度解析：MiniMax HTTP 200 包体里的 status_code=1004 识别为 Key 无效", AiQuotaService.IsAuthFailureBody("{\"base_resp\":{\"status_code\":1004,\"status_msg\":\"login fail: Please carry the API secret key\"}}"));
+        Check("额度解析：未订阅套餐的业务错误不误判为 Key 无效", !AiQuotaService.IsAuthFailureBody("{\"base_resp\":{\"status_code\":1013,\"status_msg\":\"no subscription\"}}") && !AiQuotaService.IsAuthFailureBody("{\"code\":200,\"success\":true,\"data\":{}}"));
+        Check("额度：所有显示 Key 输入框的平台都接入了真实联网检测", AiQuotaConfig.Guides.Where(g => g.ShowKey).All(g => AiQuotaService.HasLiveFetch(g.Id)));
+        Check("额度：没有公开接口的平台不再显示无法使用的 Key 输入框", AiQuotaConfig.Guides.Where(g => g.IsNoteOnly).All(g => !g.ShowKey && g.ShowExtra && g.ExtraLabel.Length > 0));
+        var staleSrc = new NetworkQuotaResult { Id = "kimi", State = QuotaState.Ok, StatusText = "实时", Headline = "88%", FetchedAt = DateTime.Now.AddHours(-2) };
+        var staleCopy = AiQuotaService.WithCache(staleSrc, DateTime.Now, "网络不可用");
+        Check("额度：刷新失败沿用缓存时保留原始抓取时间并标明缓存",
+            staleCopy.FetchedAt == staleSrc.FetchedAt && staleCopy.IsStale && staleCopy.StatusText == "缓存" && staleCopy.Headline == "88%" && staleCopy.Hint.Contains("缓存"));
+        var localSnap = new AiUsageSnapshot { WorkBuddyBalanceRemaining = 50, WorkBuddyBalanceTotal = 100, WorkBuddyBalanceUpdated = "12:00" };
+        AiQuotaService.ApplyToSnapshot(localSnap, new List<NetworkQuotaResult>());
+        var wbLocal = localSnap.Quotas.First(q => q.Id == "workbuddy");
+        Check("额度：本机余额缓存不冒充联网实时", wbLocal.IsLive && !wbLocal.NetworkLive && wbLocal.StatusText == "本地缓存");
+        Check("额度：关键平台都在联网检测清单内", new[] { "deepseek", "doubao", "zhipu", "minimax", "grok", "kimi", "openrouter", "codex", "gemini", "claude", "copilot", "cursor" }.All(AiQuotaService.HasLiveFetch));
         AiQuotaService.ApplyToSnapshot(snap, new List<NetworkQuotaResult>());
         Check("额度：统一平台清单包含 20 个常见 AI Agent 平台", snap.Quotas.Count == 20 && new[] { "workbuddy", "deepseek", "doubao", "codex", "gemini", "claude", "copilot", "cursor", "kimi", "openrouter", "qwen", "zhipu", "minimax", "grok", "windsurf", "trae", "qoder", "codebuddy", "antigravity", "cline" }.All(id => snap.Quotas.Any(q => q.Id == id)) && (Storage.IsDevEdition || (snap.Quotas.First(q => q.Id == "workbuddy").State == QuotaState.Ok && snap.Quotas.First(q => q.Id == "deepseek").State == QuotaState.Ok)));
         Check("额度：每个平台都有品牌 logo", snap.Quotas.All(q => ClearLens.ProviderLogos.Create(q.Id, 24) != null));
@@ -778,6 +805,8 @@ public partial class App : Application
         {
             Directory.CreateDirectory(Path.Combine(dataA, "battery"));
             File.WriteAllText(Path.Combine(dataA, "settings.json"), "{\"GlassLevel\":77}");
+            File.WriteAllText(Path.Combine(dataA, "desktop-auto-baselines.json"), "[]");
+            File.WriteAllText(Path.Combine(dataA, "desktop-pre-restore.json"), "{}");
             File.WriteAllText(Path.Combine(dataA, "battery", "charges.tsv"), "a\tb\n");
             byte[] portableCred = System.Text.Encoding.UTF8.GetBytes(
                 "{\"Format\":\"portable-1\",\"Providers\":{\"kimi\":{\"Id\":\"kimi\",\"ApiKey\":\"sk-test-secret-123456789\",\"Extra\":\"\",\"Enabled\":true}}}");
@@ -793,13 +822,13 @@ public partial class App : Application
             using (var z = ZipFile.OpenRead(zipNoCred))
             {
                 var names = z.Entries.Select(e => e.FullName).ToList();
-                Check("备份：默认导出不含 AI 凭据且包含设置与电量历史",
+                Check("备份：默认导出不含 AI 凭据且包含设置、电量历史与桌面布局基线",
                     exp.Ok && !names.Contains("ai-provider-config.json") && !names.Contains("credentials.enc") &&
-                    names.Contains("settings.json") && names.Contains("battery/charges.tsv") && names.Contains("maxxing-backup.json"));
+                    names.Contains("settings.json") && names.Contains("battery/charges.tsv") && names.Contains("desktop-auto-baselines.json") && names.Contains("desktop-pre-restore.json") && names.Contains("maxxing-backup.json"));
             }
             var check = BackupService.Inspect(zipNoCred);
             Check("备份：可读取清单并识别不含凭据",
-                check.Ok && check.Manifest != null && !check.Manifest.IncludesCredentials && check.Manifest.Format == 1 && check.Manifest.Files.Count == 2);
+                check.Ok && check.Manifest != null && !check.Manifest.IncludesCredentials && check.Manifest.Format == 1 && check.Manifest.Files.Count == 4);
 
             var zipCred = Path.Combine(tempRoot, "backup-cred.zip");
             var expNoPwd = BackupService.Export(zipCred, true, dataA);
@@ -934,6 +963,9 @@ public partial class App : Application
         var p2 = new List<DesktopIcon> { new() { Name = "A", X = 10, Y = 20 }, new() { Name = "B", X = 30, Y = 40 } };
         var p3 = new List<DesktopIcon> { new() { Name = "A", X = 10, Y = 20 }, new() { Name = "B", X = 36, Y = 40 } };
         Check("桌面布局：坐标比较可识别一致与偏移", DesktopLayoutService.SamePositions(p1, p2) && !DesktopLayoutService.SamePositions(p1, p3) && !DesktopLayoutService.SamePositions(p1, p1.Take(1).ToList()));
+        Check("桌面布局：坐标比较不依赖图标返回的先后顺序",
+            DesktopLayoutService.SamePositions(p1, new List<DesktopIcon> { p2[1], p2[0] })
+            && !DesktopLayoutService.SamePositions(p1, new List<DesktopIcon> { p2[0], new DesktopIcon { Name = "C", X = 30, Y = 40 } }));
         var lr = DesktopLayoutService.ReadIcons();
         Check("桌面布局：真实读取桌面 SysListView32 图标与坐标", lr.Success && lr.Icons.Count > 0 && lr.ScreenWidth > 0 && lr.Icons.All(i => i.Name.Length > 0), lr.Error);
 
@@ -957,6 +989,11 @@ public partial class App : Application
         var cl2 = DesktopLayoutService.ClampToScreen(500, 400, 1920, 1080);
         Check("桌面布局：跨分辨率手动恢复时越界坐标收拢进当前屏幕，正常坐标不动",
             cl1.X == 1919 && cl1.Y == 0 && cl1.Clamped && cl2.X == 500 && cl2.Y == 400 && !cl2.Clamped);
+        var clv1 = DesktopLayoutService.ClampToRect(-2000, 300, -1920, 0, 3840, 1080);
+        var clv2 = DesktopLayoutService.ClampToRect(1700, 300, -1920, 0, 3840, 1080);
+        Check("桌面布局：多显示器虚拟桌面（副屏在左侧的负坐标）不会被错误裁进主屏",
+            clv1.X == -1920 && clv1.Y == 300 && clv1.Clamped && clv2.X == 1700 && clv2.Y == 300 && !clv2.Clamped
+            && lr.VirtualWidth >= lr.ScreenWidth && lr.VirtualHeight >= lr.ScreenHeight);
         Check("桌面布局：读取当前图标间距与图标大小", lr.SpacingX > 0 && lr.SpacingY > 0 && lr.IconSize >= 0,
             $"spacing={lr.SpacingX}x{lr.SpacingY} icon={lr.IconSize}");
         var lSlot1Old = new DesktopLayout { Id = "slot1-1080", Slot = 1, ScreenWidth = 1920, ScreenHeight = 1080, SavedAt = new DateTime(2026, 1, 1), Icons = p1 };
@@ -976,6 +1013,34 @@ public partial class App : Application
         Thread.Sleep(100);
         evMon.Stop();
         Check("外设事件监听：常驻只读监听可启动、响应设备变化并干净停止", evRunning && !evMon.IsRunning);
+        Check("使用时长：应用分类不因子串误判（QQ 音乐、SearchHost、WPS 表格）",
+            UsageCategory.Of("qqmusic", "QQ音乐") == "娱乐" && UsageCategory.Of("searchhost", "搜索") == "系统"
+            && UsageCategory.Of("et", "WPS 表格") == "办公" && UsageCategory.Of("wechat", "微信") == "通讯"
+            && UsageCategory.Of("jianying", "剪映专业版") == "设计");
+
+        // --- 可更新列表搜索过滤 ---
+        var searchItems = new List<ClearLens.Models.UpdateItem>
+        {
+            new() { Name = "Mozilla Firefox", Id = "Mozilla.Firefox" },
+            new() { Name = "7-Zip", Id = "7zip.7zip" },
+            new() { Name = "豆包", Id = "ByteDance.Doubao" },
+        };
+        Check("可更新搜索：按名称忽略大小写匹配", ClearLens.MainWindow.FilterVerifiedItems(searchItems, "fireFOX").Select(i => i.Name).SequenceEqual(new[] { "Mozilla Firefox" }));
+        Check("可更新搜索：按 winget ID 匹配", ClearLens.MainWindow.FilterVerifiedItems(searchItems, "7ZIP.").Select(i => i.Name).SequenceEqual(new[] { "7-Zip" }));
+        Check("可更新搜索：空白搜索词返回全部", ClearLens.MainWindow.FilterVerifiedItems(searchItems, "   ").Count == 3);
+        Check("可更新搜索：无匹配时返回空列表", ClearLens.MainWindow.FilterVerifiedItems(searchItems, "不存在的软件").Count == 0);
+
+        // --- 主窗口快捷键映射 ---
+        Check("快捷键：Ctrl+F 聚焦搜索", ClearLens.MainWindow.ShortcutActionFor(Key.F, ModifierKeys.Control) == "search");
+        Check("快捷键：F5 / Ctrl+R 重新扫描",
+            ClearLens.MainWindow.ShortcutActionFor(Key.F5, ModifierKeys.None) == "rescan"
+            && ClearLens.MainWindow.ShortcutActionFor(Key.R, ModifierKeys.Control) == "rescan");
+        Check("快捷键：Ctrl+2 可更新、Ctrl+0 设置",
+            ClearLens.MainWindow.ShortcutActionFor(Key.D2, ModifierKeys.Control) == "PageVerified"
+            && ClearLens.MainWindow.ShortcutActionFor(Key.NumPad2, ModifierKeys.Control) == "PageVerified"
+            && ClearLens.MainWindow.ShortcutActionFor(Key.D0, ModifierKeys.Control) == "PageSettings");
+        Check("快捷键：Ctrl+Alt+数字 不抢桌面布局全局热键", ClearLens.MainWindow.ShortcutActionFor(Key.D2, ModifierKeys.Control | ModifierKeys.Alt) == null);
+        Check("快捷键：F1 打开快捷键说明", ClearLens.MainWindow.ShortcutActionFor(Key.F1, ModifierKeys.None) == "shortcuts");
 
         try
         {

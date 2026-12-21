@@ -25,7 +25,7 @@ public static class WingetRunner
         }
         var fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "winget.exe");
         if (File.Exists(fallback)) { _resolved = fallback; return fallback; }
-        _resolved = "";
+        // 没找到不写死缓存：用户运行期间补装了「应用安装程序」后，下次重试能重新找到 winget。
         return null;
     }
 

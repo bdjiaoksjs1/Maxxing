@@ -23,14 +23,14 @@ public sealed class ProviderPickerDialog : Window
     private readonly UniformGrid _grid = new() { Columns = 4 };
     private readonly TextBlock _subtitle = new() { FontSize = 12.5, Foreground = TextSub, Margin = new Thickness(0, 5, 0, 0) };
     private readonly TextBlock _statusLine = new() { Text = "凭据经 Windows 加密后只保存在本机，不会上传或随安装包分发", FontSize = 11.5, Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Func<string, ProviderConfigAction, Task>? _changed;
+    private readonly Func<string, ProviderConfigAction, Task<string?>>? _changed;
     private readonly TextBox _searchBox = new();
     private readonly TextBlock _emptyText = new() { Text = "没有符合条件的平台，换个关键词或切回「全部」试试。", FontSize = 13, Foreground = TextMuted, Margin = new Thickness(4, 18, 0, 0), Visibility = Visibility.Collapsed };
     private string _filter = "all";
     private readonly List<(string Key, string Label, Button Btn)> _filterButtons = new();
     private List<ProviderQuota> _quotas;
 
-    public ProviderPickerDialog(Window owner, IEnumerable<ProviderQuota> quotas, Func<string, ProviderConfigAction, Task>? changed = null)
+    public ProviderPickerDialog(Window owner, IEnumerable<ProviderQuota> quotas, Func<string, ProviderConfigAction, Task<string?>>? changed = null)
     {
         _changed = changed;
         _quotas = quotas?.ToList() ?? new List<ProviderQuota>();
@@ -223,24 +223,32 @@ public sealed class ProviderPickerDialog : Window
             "ark" => "需要方舟 API Key",
             "token" => "需要登录令牌",
             "local_data" => "需要本机数据目录",
-            "presence" => "需要本机客户端",
+            "deepseek" => "需要 DeepSeek API Key 或数据目录",
+            "presence" => "需要本机客户端或备注",
             _ => "未配置",
         };
     }
 
-    /// <summary>统一卡片状态口径：已配置·实时 / 已配置·刷新失败 / 已配置 / 未配置（需要…）。</summary>
+    /// <summary>统一卡片状态口径：已配置·实时 / 已配置·上次缓存 / 已配置·本机数据 / 已配置·刷新失败 / 已配置 / 未配置（需要…）。</summary>
     private static string UnifiedStatus(ProviderQuota q)
     {
-        if (q.IsLive) return string.IsNullOrEmpty(q.Headline) || q.Headline == "—" ? "已配置 · 实时" : $"已配置 · {q.Headline}";
+        if (q.IsLive)
+        {
+            bool hasHeadline = !string.IsNullOrEmpty(q.Headline) && q.Headline != "—";
+            if (q.IsStaleCache) return "已配置 · 上次缓存" + (hasHeadline ? " " + q.Headline : "");
+            if (!q.NetworkLive) return "已配置 · 本机数据" + (hasHeadline ? " " + q.Headline : "");
+            return hasHeadline ? $"已配置 · {q.Headline}" : "已配置 · 实时";
+        }
         if (q.State == QuotaState.Error) return "已配置 · 刷新失败" + (q.StatusText.Length > 0 && q.StatusText != "未配置" ? "（" + q.StatusText + "）" : "");
-        if (AiQuotaConfig.IsConfigured(q.Id)) return "已配置 · 待刷新";
+        if (AiQuotaConfig.IsConfigured(q.Id))
+            return AiQuotaConfig.Guide(q.Id)?.IsNoteOnly == true ? "已记录 · 仅备注（不联网）" : "已配置 · 待刷新";
         return "未配置（" + NeedHint(q.Id) + "）";
     }
 
     private void RenderCards()
     {
         int active = _quotas.Count(IsConfigured);
-        _subtitle.Text = $"共 {_quotas.Count} 个平台 · 已配置 {active} 个 · 已配置的排在前面；点任意平台填写 API Key、登录令牌或数据目录";
+        _subtitle.Text = $"共 {_quotas.Count} 个平台 · 已配置 {active} 个 · 已配置的排在前面；点任意平台填写凭据、数据目录或备注";
 
         foreach (var (key, _, btn) in _filterButtons)
         {
@@ -302,7 +310,7 @@ public sealed class ProviderPickerDialog : Window
             info.Children.Add(new TextBlock
             {
                 Text = status, FontSize = 11.5, Margin = new Thickness(0, 2, 0, 0),
-                Foreground = q.IsLive ? Green : (q.State == QuotaState.Error ? Brush("#C93B48") : (configured ? Blue : TextMuted)),
+                Foreground = q.IsStaleCache ? Brush("#B86E00") : (q.IsLive ? Green : (q.State == QuotaState.Error ? Brush("#C93B48") : (configured ? Blue : TextMuted))),
                 TextTrimming = TextTrimming.CharacterEllipsis,
             });
             Grid.SetColumn(info, 1);
@@ -336,15 +344,21 @@ public sealed class ProviderPickerDialog : Window
         if (dlg.Action is not (ProviderConfigAction.Saved or ProviderConfigAction.Cleared)) return;
 
         bool saved = dlg.Action == ProviderConfigAction.Saved;
-        _statusLine.Text = saved ? $"已保存 {guide.Name}，正在刷新额度…" : $"已清除 {guide.Name} 的配置，正在刷新…";
+        _statusLine.Text = saved ? $"正在检测 {guide.Name}…" : $"正在清除 {guide.Name} 的配置…";
+        string? result = null;
         try
         {
-            if (_changed != null) await _changed(id, dlg.Action);
+            if (_changed != null) result = await _changed(id, dlg.Action);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            result = "检测失败：" + ex.Message;
+        }
         finally
         {
-            _statusLine.Text = "凭据经 Windows 加密后只保存在本机，不会上传或随安装包分发";
+            _statusLine.Text = string.IsNullOrWhiteSpace(result)
+                ? "凭据经 Windows 加密后只保存在本机，不会上传或随安装包分发"
+                : result!;
         }
     }
 }

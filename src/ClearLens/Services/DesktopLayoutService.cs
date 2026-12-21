@@ -12,6 +12,12 @@ public sealed class DesktopReadResult
     public List<DesktopIcon> Icons { get; set; } = new();
     public int ScreenWidth { get; set; }
     public int ScreenHeight { get; set; }
+    /// <summary>整个虚拟桌面（所有显示器合并）的像素范围，图标坐标以它为准；单屏时与主屏一致。</summary>
+    public int VirtualLeft { get; set; }
+    public int VirtualTop { get; set; }
+    public int VirtualWidth { get; set; }
+    public int VirtualHeight { get; set; }
+    public bool MultiMonitor => VirtualWidth > ScreenWidth || VirtualHeight > ScreenHeight || VirtualLeft != 0 || VirtualTop != 0;
     /// <summary>桌面是否开启了「自动排列图标」（SysListView32 的 LVS_AUTOARRANGE 样式）。</summary>
     public bool AutoArrange { get; set; }
     /// <summary>图标横向/纵向间距（ListView 的图标视图间距，像素）。</summary>
@@ -65,6 +71,10 @@ public static class DesktopLayoutService
     private const uint SMTO_ABORTIFHUNG = 0x0002;
     private const int SM_CXSCREEN = 0;
     private const int SM_CYSCREEN = 1;
+    private const int SM_XVIRTUALSCREEN = 76;
+    private const int SM_YVIRTUALSCREEN = 77;
+    private const int SM_CXVIRTUALSCREEN = 78;
+    private const int SM_CYVIRTUALSCREEN = 79;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT { public int X; public int Y; }
@@ -201,7 +211,16 @@ public static class DesktopLayoutService
         {
             ScreenWidth = GetSystemMetrics(SM_CXSCREEN),
             ScreenHeight = GetSystemMetrics(SM_CYSCREEN),
+            VirtualLeft = GetSystemMetrics(SM_XVIRTUALSCREEN),
+            VirtualTop = GetSystemMetrics(SM_YVIRTUALSCREEN),
+            VirtualWidth = GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            VirtualHeight = GetSystemMetrics(SM_CYVIRTUALSCREEN),
         };
+        if (res.VirtualWidth <= 0 || res.VirtualHeight <= 0)
+        {
+            res.VirtualLeft = 0; res.VirtualTop = 0;
+            res.VirtualWidth = res.ScreenWidth; res.VirtualHeight = res.ScreenHeight;
+        }
         IntPtr lv = FindDesktopListView();
         if (lv == IntPtr.Zero)
         {
@@ -361,14 +380,22 @@ public static class DesktopLayoutService
         catch { return false; }
     }
 
-    /// <summary>把坐标收拢进屏幕范围，避免用高分辨率布局手动恢复到低分辨率时图标跑到屏幕外。</summary>
-    public static (int X, int Y, bool Clamped) ClampToScreen(int x, int y, int screenWidth, int screenHeight)
+    /// <summary>把坐标收拢进指定矩形范围（可用于虚拟桌面：原点可为负，例如副屏在主屏左侧）。</summary>
+    public static (int X, int Y, bool Clamped) ClampToRect(int x, int y, int left, int top, int width, int height)
     {
-        if (screenWidth <= 0 || screenHeight <= 0) return (Math.Max(0, x), Math.Max(0, y), x < 0 || y < 0);
-        int cx = Math.Clamp(x, 0, Math.Max(0, screenWidth - 1));
-        int cy = Math.Clamp(y, 0, Math.Max(0, screenHeight - 1));
+        if (width <= 0 || height <= 0)
+        {
+            int dx = Math.Max(0, x), dy = Math.Max(0, y);
+            return (dx, dy, dx != x || dy != y);
+        }
+        int cx = Math.Clamp(x, left, left + width - 1);
+        int cy = Math.Clamp(y, top, top + height - 1);
         return (cx, cy, cx != x || cy != y);
     }
+
+    /// <summary>把坐标收拢进单屏范围，避免用高分辨率布局手动恢复到低分辨率时图标跑到屏幕外。</summary>
+    public static (int X, int Y, bool Clamped) ClampToScreen(int x, int y, int screenWidth, int screenHeight)
+        => ClampToRect(x, y, 0, 0, screenWidth, screenHeight);
 
     /// <summary>把保存的布局写回桌面：按图标名称匹配当前桌面项，逐个写回保存的坐标。</summary>
     public static DesktopRestoreResult Restore(DesktopLayout layout, bool autoDisableAutoArrange = false)
@@ -444,7 +471,10 @@ public static class DesktopLayoutService
             {
                 if (!queues.TryGetValue(saved.Name, out var q) || q.Count == 0) continue;
                 int idx = q.Dequeue();
-                var (cx, cy, clamped) = ClampToScreen(saved.X, saved.Y, current.ScreenWidth, current.ScreenHeight);
+                var (cx, cy, clamped) = ClampToRect(saved.X, saved.Y,
+                    current.VirtualLeft, current.VirtualTop,
+                    current.VirtualWidth > 0 ? current.VirtualWidth : current.ScreenWidth,
+                    current.VirtualHeight > 0 ? current.VirtualHeight : current.ScreenHeight);
                 if (clamped) result.Clamped++;
                 byte[] ptBytes = ToBytes(new POINT { X = cx, Y = cy });
                 if (!WriteProcessMemory(proc, pointRemote, ptBytes, (UIntPtr)8, out _)) continue;
@@ -475,7 +505,7 @@ public static class DesktopLayoutService
                 result.Message = "当前桌面没有与这份布局同名的图标，未改动任何图标。";
             else if (result.Verified == result.Matched)
                 result.Message = $"已按名称匹配并恢复 {result.Matched}/{result.Total} 个图标，重新读取验证 {result.Verified} 个坐标一致。"
-                                 + (result.Clamped > 0 ? $" 其中 {result.Clamped} 个图标原坐标超出当前屏幕，已收拢到屏幕内。" : "");
+                                 + (result.Clamped > 0 ? $" 其中 {result.Clamped} 个图标原坐标超出当前桌面范围，已收拢到屏幕内。" : "");
             else if (result.Verified < result.Matched)
                 result.Message = $"已写入 {result.Matched}/{result.Total} 个图标，但回读验证只有 {result.Verified} 个坐标一致——桌面可能开启了「将图标与网格对齐/自动排列」，系统会强制重排。";
             else
@@ -497,10 +527,18 @@ public static class DesktopLayoutService
     public static bool SamePositions(IReadOnlyList<DesktopIcon> a, IReadOnlyList<DesktopIcon> b, int tolerance = 1)
     {
         if (a.Count != b.Count) return false;
-        for (int i = 0; i < a.Count; i++)
+        // 按名称配对比较，不依赖资源管理器返回图标的先后顺序；同名图标按出现次数逐个配对。
+        var queues = new Dictionary<string, Queue<DesktopIcon>>(StringComparer.Ordinal);
+        foreach (var icon in b)
         {
-            if (!string.Equals(a[i].Name, b[i].Name, StringComparison.Ordinal)) return false;
-            if (Math.Abs(a[i].X - b[i].X) > tolerance || Math.Abs(a[i].Y - b[i].Y) > tolerance) return false;
+            if (!queues.TryGetValue(icon.Name, out var q)) queues[icon.Name] = q = new Queue<DesktopIcon>();
+            q.Enqueue(icon);
+        }
+        foreach (var icon in a)
+        {
+            if (!queues.TryGetValue(icon.Name, out var q) || q.Count == 0) return false;
+            var other = q.Dequeue();
+            if (Math.Abs(icon.X - other.X) > tolerance || Math.Abs(icon.Y - other.Y) > tolerance) return false;
         }
         return true;
     }
