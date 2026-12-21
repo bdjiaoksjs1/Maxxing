@@ -54,6 +54,8 @@ public sealed class AppSettings
     public bool BatteryMonitorPaused { get; set; }
     /// <summary>上次停留在哪个导航页（启动时恢复）。</summary>
     public string LastPage { get; set; } = "";
+    /// <summary>待办页上次停留的视图（smart:* 或 list:*）。</summary>
+    public string TodoLastView { get; set; } = "";
 }
 
 public sealed class HistoryEntry

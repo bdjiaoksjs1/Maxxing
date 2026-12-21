@@ -30,7 +30,7 @@ public static class BackupService
     {
         "settings.json", "history.json", "desktop-layouts.json", "desktop-auto-baseline.json",
         "desktop-auto-baselines.json", "desktop-pre-restore.json",
-        "ai-usage-manual.json", "usage-time.json",
+        "ai-usage-manual.json", "usage-time.json", "todos.json",
     };
     private const string CredentialFile = "ai-provider-config.json";
     private const string EncryptedCredEntry = "credentials.enc";

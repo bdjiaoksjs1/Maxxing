@@ -480,6 +480,16 @@
                                 </Grid>
                             </RadioButton>
 
+                            <TextBlock x:Name="NavGroupProductivity" Style="{StaticResource NavGroupLabel}" Text="效率"/>
+                            <RadioButton x:Name="NavTodo" Style="{StaticResource NavRadio}" Tag="&#xE9D5;" Checked="Nav_Checked" ToolTip="待办记事（Ctrl+T）">
+                                <Grid>
+                                    <TextBlock Text="待办记事"/>
+                                    <Border x:Name="NavTodoBadge" HorizontalAlignment="Right" Background="#E8F0FF" CornerRadius="10" Padding="8,1" VerticalAlignment="Center" Visibility="Collapsed">
+                                        <TextBlock x:Name="NavTodoCount" Text="0" FontSize="12.5" FontWeight="SemiBold" Foreground="#1E52D6"/>
+                                    </Border>
+                                </Grid>
+                            </RadioButton>
+
                             <TextBlock x:Name="NavGroupTools" Style="{StaticResource NavGroupLabel}" Text="桌面与工具"/>
                             <RadioButton x:Name="NavRelease" Style="{StaticResource NavRadio}" Tag="&#xE72E;" Checked="Nav_Checked" ToolTip="解除占用（Ctrl+9）">
                                 <TextBlock Text="解除占用"/>
@@ -1500,6 +1510,539 @@
                         </ScrollViewer>
                     </Grid>
 
+                    <!-- ==================== 待办记事 ==================== -->
+                    <Grid x:Name="PageTodo" Visibility="Collapsed">
+                        <Grid.Resources>
+                            <Style x:Key="TodoInput" TargetType="TextBox">
+                                <Setter Property="Background" Value="#FFFFFF"/>
+                                <Setter Property="BorderBrush" Value="#DCE5F4"/>
+                                <Setter Property="BorderThickness" Value="1"/>
+                                <Setter Property="Padding" Value="11,8"/>
+                                <Setter Property="VerticalContentAlignment" Value="Center"/>
+                                <Setter Property="FontSize" Value="13.5"/>
+                                <Setter Property="Foreground" Value="#24324F"/>
+                                <Setter Property="CaretBrush" Value="#2F6BFF"/>
+                                <Setter Property="SelectionBrush" Value="#BFD4FF"/>
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="TextBox">
+                                            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" CornerRadius="10">
+                                                <ScrollViewer x:Name="PART_ContentHost" HorizontalScrollBarVisibility="{TemplateBinding HorizontalScrollBarVisibility}" VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}" Focusable="False"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter TargetName="bd" Property="BorderBrush" Value="#2F6BFF"/>
+                                                    <Setter TargetName="bd" Property="Background" Value="#FFFFFF"/>
+                                                </Trigger>
+                                                <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+
+                            <Style x:Key="TodoCombo" TargetType="ComboBox">
+                                <Setter Property="Height" Value="36"/>
+                                <Setter Property="FontSize" Value="13"/>
+                                <Setter Property="Foreground" Value="#2B3956"/>
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                <Setter Property="ItemContainerStyle">
+                                    <Setter.Value>
+                                        <Style TargetType="ComboBoxItem">
+                                            <Setter Property="Padding" Value="10,7"/>
+                                            <Setter Property="FontSize" Value="13"/>
+                                            <Setter Property="Foreground" Value="#24324F"/>
+                                            <Setter Property="Cursor" Value="Hand"/>
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ComboBoxItem">
+                                                        <Border x:Name="bd" CornerRadius="7" Background="Transparent" Padding="{TemplateBinding Padding}">
+                                                            <ContentPresenter VerticalAlignment="Center"/>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="bd" Property="Background" Value="#EEF4FF"/></Trigger>
+                                                            <Trigger Property="IsSelected" Value="True">
+                                                                <Setter TargetName="bd" Property="Background" Value="#E3EDFF"/>
+                                                                <Setter Property="Foreground" Value="#1E52D6"/>
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ComboBox">
+                                            <Grid>
+                                                <ToggleButton Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                                    <ToggleButton.Template>
+                                                        <ControlTemplate TargetType="ToggleButton">
+                                                            <Border x:Name="bd" Background="#FFFFFF" BorderBrush="#DCE5F4" BorderThickness="1" CornerRadius="10">
+                                                                <Grid>
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*"/>
+                                                                        <ColumnDefinition Width="25"/>
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                                                                      Content="{Binding SelectionBoxItem, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                                                                      ContentTemplate="{Binding SelectionBoxItemTemplate, RelativeSource={RelativeSource AncestorType=ComboBox}}"/>
+                                                                    <TextBlock Grid.Column="1" Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9" Foreground="#6F7E9A" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                </Grid>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="BorderBrush" Value="#9FBBFF"/></Trigger>
+                                                                <Trigger Property="IsChecked" Value="True"><Setter TargetName="bd" Property="BorderBrush" Value="#2F6BFF"/></Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </ToggleButton.Template>
+                                                </ToggleButton>
+                                                <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade" VerticalOffset="4">
+                                                    <Border Background="#FFFFFF" BorderBrush="#DCE5F4" BorderThickness="1" CornerRadius="10" Padding="4" MinWidth="{Binding PlacementTarget.ActualWidth, RelativeSource={RelativeSource AncestorType=Popup}}" MaxHeight="250">
+                                                        <ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer>
+                                                    </Border>
+                                                </Popup>
+                                            </Grid>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+
+                            <Style x:Key="TodoChipButton" TargetType="Button">
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                <Setter Property="Foreground" Value="#465674"/>
+                                <Setter Property="FontSize" Value="12"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="bd" Background="#F2F6FD" BorderBrush="#DCE5F4" BorderThickness="1" CornerRadius="8" Padding="10,5">
+                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#E7F0FF"/><Setter TargetName="bd" Property="BorderBrush" Value="#B9CFFA"/></Trigger>
+                                                <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Background" Value="#D9E7FF"/></Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+
+                            <Style x:Key="TodoSideRadio" TargetType="RadioButton">
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                <Setter Property="Foreground" Value="#43526E"/>
+                                <Setter Property="FontSize" Value="13.5"/>
+                                <Setter Property="Margin" Value="0,1"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="RadioButton">
+                                            <Border x:Name="bd" Background="Transparent" CornerRadius="11" Height="36" Padding="10,0">
+                                                <ContentPresenter VerticalAlignment="Center"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#0D2F6BFF"/></Trigger>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter TargetName="bd" Property="Background" Value="#E5EEFF"/>
+                                                    <Setter Property="Foreground" Value="#1E52D6"/>
+                                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+
+                            <Style x:Key="TodoCheckButton" TargetType="Button">
+                                <Setter Property="Width" Value="28"/>
+                                <Setter Property="Height" Value="28"/>
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="ring" Width="22" Height="22" CornerRadius="11" BorderBrush="#B9C7DF" BorderThickness="1.7" Background="#FFFFFF">
+                                                <TextBlock x:Name="mark" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="ring" Property="BorderBrush" Value="#2F6BFF"/>
+                                                    <Setter TargetName="ring" Property="Background" Value="#EEF4FF"/>
+                                                </Trigger>
+                                                <Trigger Property="Tag" Value="done">
+                                                    <Setter TargetName="ring" Property="Background" Value="#2F6BFF"/>
+                                                    <Setter TargetName="ring" Property="BorderBrush" Value="#2F6BFF"/>
+                                                    <Setter TargetName="mark" Property="Visibility" Value="Visible"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+
+                            <Style x:Key="TodoRowButton" TargetType="Button">
+                                <Setter Property="Background" Value="{DynamicResource GlassStrongBrush}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}"/>
+                                <Setter Property="BorderThickness" Value="1"/>
+                                <Setter Property="Padding" Value="13,11,12,11"/>
+                                <Setter Property="Margin" Value="0,0,0,8"/>
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="rowBd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="15" Padding="{TemplateBinding Padding}">
+                                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="rowBd" Property="Background" Value="#FFFFFF"/>
+                                                    <Setter TargetName="rowBd" Property="BorderBrush" Value="#B9CFFA"/>
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter TargetName="rowBd" Property="BorderBrush" Value="#2F6BFF"/>
+                                                </Trigger>
+                                                <Trigger Property="IsPressed" Value="True">
+                                                    <Setter TargetName="rowBd" Property="Background" Value="#F1F5FF"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </Grid.Resources>
+
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- 页头 -->
+                        <Grid x:Name="TodoHeader" Margin="30,6,30,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="待办记事" FontSize="30" FontWeight="Bold"/>
+                                    <Border Background="#E8F0FF" CornerRadius="12" Padding="12,5" Margin="14,5,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="TxtTodoHeaderBadge" Text="本地待办" FontSize="13.5" FontWeight="SemiBold" Foreground="#1E52D6"/>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock x:Name="TxtTodoHeaderSub" Text="写下一件事，设个时间，到点提醒你。数据只保存在本机。" FontSize="13.5" Foreground="#6F7E9A" Margin="0,5,0,0"/>
+                            </StackPanel>
+                            <Border Grid.Column="1" Background="#EAF1FF" CornerRadius="11" Padding="12,7" VerticalAlignment="Center" ToolTip="Maxxing 在后台时也可以按这个快捷键呼出快速记事">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE765;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12.5" Foreground="#1E52D6" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Alt+Shift+A 快速记事" FontSize="12.5" FontWeight="SemiBold" Foreground="#1E52D6" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- 主体：左侧视图/清单，右侧快速录入与待办列表 -->
+                        <Grid x:Name="TodoBody" Grid.Row="1" Margin="30,0,30,26">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition x:Name="TodoSideCol" Width="208"/>
+                                <ColumnDefinition x:Name="TodoSideGap" Width="16"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Border x:Name="TodoSideCard" Style="{StaticResource GlassCard}" Padding="9,12" VerticalAlignment="Top">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="620">
+                                    <StackPanel>
+                                        <TextBlock Text="视图" FontSize="11.5" FontWeight="SemiBold" Foreground="#8A97AD" Margin="10,0,0,5"/>
+                                        <StackPanel x:Name="TodoSmartViewsPanel"/>
+                                        <Border Height="1" Background="#E4EBF7" Margin="8,12,8,11"/>
+                                        <Grid Margin="10,0,4,5">
+                                            <TextBlock Text="我的清单" FontSize="11.5" FontWeight="SemiBold" Foreground="#8A97AD" VerticalAlignment="Center"/>
+                                            <Button Content="＋ 新建" Style="{StaticResource LinkButton}" FontSize="12" Padding="5,2" HorizontalAlignment="Right" AutomationProperties.Name="新建清单" Click="TodoNewList_Click"/>
+                                        </Grid>
+                                        <StackPanel x:Name="TodoListsPanel"/>
+                                        <Border Background="#F4F7FE" CornerRadius="11" Padding="10,9" Margin="2,12,2,0">
+                                            <StackPanel>
+                                                <TextBlock Text="&#xE946;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="#6F7E9A" HorizontalAlignment="Left"/>
+                                                <TextBlock Text="按自然语言记：明天下午 3 点、周五、每天、#标签、!高" FontSize="11.5" Foreground="#7F8CA6" TextWrapping="Wrap" LineHeight="18" Margin="0,4,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Border>
+
+                            <Grid Grid.Column="2">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- 快速添加 -->
+                                <Border x:Name="TodoQuickCard" Style="{StaticResource GlassCard}" Padding="18,14,18,12">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="34" Height="34" CornerRadius="11" Background="#E8F0FF" VerticalAlignment="Center">
+                                                <TextBlock Text="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="#2F6BFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <Grid Grid.Column="1" Margin="10,0,10,0">
+                                                <TextBox x:Name="TxtTodoQuickAdd" Style="{StaticResource TodoInput}" Background="#F8FAFF" BorderBrush="#DCE5F4" FontSize="15" Height="42" Padding="12,5" TextChanged="TodoQuickAdd_TextChanged" PreviewKeyDown="TodoQuickAdd_PreviewKeyDown"/>
+                                                <TextBlock x:Name="TodoQuickPlaceholder" Text="记一笔…  例如「明天下午3点 开组会 #工作 !高」" FontSize="14" Foreground="#97A4BC" Margin="13,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                            </Grid>
+                                            <Button x:Name="BtnTodoAdd" Grid.Column="2" Style="{StaticResource PrimaryButton}" Padding="18,9" Height="40" VerticalAlignment="Center" AutomationProperties.Name="添加待办" Click="TodoAdd_Click" ToolTip="添加到待办（Enter）">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="添加" Margin="7,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </Grid>
+
+                                        <Border x:Name="TodoQuickNotePanel" Visibility="Collapsed" Margin="44,8,0,0" CornerRadius="10" Background="#F8FAFF" BorderBrush="#DCE5F4" BorderThickness="1">
+                                            <Grid>
+                                                <TextBox x:Name="TxtTodoQuickNote" Style="{StaticResource TodoInput}" Background="Transparent" BorderThickness="0" Padding="12,9" MinHeight="56" MaxHeight="90" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" FontSize="13.5" TextChanged="TodoQuickNote_TextChanged"/>
+                                                <TextBlock x:Name="TodoQuickNotePlaceholder" Text="补充备注（可选）…" FontSize="13" Foreground="#97A4BC" Margin="13,10,0,0" VerticalAlignment="Top" IsHitTestVisible="False"/>
+                                            </Grid>
+                                        </Border>
+
+                                        <Grid x:Name="TodoQuickOptionsGrid" Margin="44,8,0,0">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                            </Grid.RowDefinitions>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <WrapPanel x:Name="TodoQuickPreviewPanel" VerticalAlignment="Center" Grid.Row="0" Grid.Column="0"/>
+                                            <StackPanel x:Name="TodoQuickControls" Grid.Row="0" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button x:Name="BtnTodoQuickNoteToggle" Style="{StaticResource SmallGhostButton}" Padding="10,6" FontSize="12.5" Margin="0,0,7,0" AutomationProperties.Name="备注" Click="TodoQuickNoteToggle_Click" ToolTip="补充备注（Shift+Enter）">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="&#xE70B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11.5" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="备注" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Button>
+                                                <ComboBox x:Name="TodoQuickListCombo" Style="{StaticResource TodoCombo}" Width="118" Margin="0,0,7,0" SelectionChanged="TodoQuickOption_Changed" ToolTip="要添加到的清单"/>
+                                                <ComboBox x:Name="TodoQuickPriorityCombo" Style="{StaticResource TodoCombo}" Width="110" SelectionChanged="TodoQuickOption_Changed" ToolTip="优先级：也可以直接在文字里写 !高 / !中 / !低">
+                                                    <ComboBoxItem Content="无优先级"/>
+                                                    <ComboBoxItem Content="高优先级"/>
+                                                    <ComboBoxItem Content="中优先级"/>
+                                                    <ComboBoxItem Content="低优先级"/>
+                                                </ComboBox>
+                                            </StackPanel>
+                                        </Grid>
+                                        <TextBlock x:Name="TxtTodoQuickHint" Text="Enter 添加，Shift+Enter 写备注；时间、标签和优先级会从文字里自动识别。" FontSize="12" Foreground="#8A97AD" Margin="44,7,0,0" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 清单新建 / 重命名 -->
+                                <Border x:Name="TodoListEditPanel" Grid.Row="1" Visibility="Collapsed" Background="#F4F7FE" BorderBrush="#DCE5F4" BorderThickness="1" CornerRadius="12" Padding="12,10" Margin="0,10,0,0">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="TxtTodoListEditLabel" Text="新建清单" FontSize="13" FontWeight="SemiBold" Foreground="#43526E" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                        <TextBox x:Name="TxtTodoListEditName" Grid.Column="1" Style="{StaticResource TodoInput}" Height="34" Padding="9,5" FontSize="13" KeyDown="TodoListEditName_KeyDown"/>
+                                        <Button Grid.Column="2" Content="取消" Style="{StaticResource LinkButton}" FontSize="13" Padding="9,5" Margin="6,0,0,0" Click="TodoListEditCancel_Click"/>
+                                        <Button Grid.Column="3" Content="保存" Style="{StaticResource SmallPrimaryButton}" FontSize="13" Padding="14,6" Margin="2,0,0,0" Click="TodoListEditSave_Click"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- 当前视图标题 + 搜索 -->
+                                <Grid x:Name="TodoListHeader" Grid.Row="2" Margin="2,13,2,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ComboBox x:Name="TodoCompactViewCombo" Style="{StaticResource TodoCombo}" Width="142" Height="34" Visibility="Collapsed" Margin="0,0,8,0" SelectionChanged="TodoCompactView_SelectionChanged" ToolTip="切换视图或清单"/>
+                                        <TextBlock x:Name="TxtTodoViewTitle" Text="收集箱" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <Border x:Name="TodoViewCountPill" Background="#E8F0FF" CornerRadius="9" Padding="9,3" Margin="9,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock x:Name="TxtTodoViewCount" Text="0" FontSize="12.5" FontWeight="SemiBold" Foreground="#1E52D6"/>
+                                        </Border>
+                                        <Button x:Name="BtnTodoListRename" Content="重命名" Style="{StaticResource LinkButton}" FontSize="12.5" Padding="7,3" Margin="6,0,0,0" Visibility="Collapsed" Click="TodoListRename_Click"/>
+                                        <Button x:Name="BtnTodoListDelete" Content="删除清单" Style="{StaticResource LinkButton}" FontSize="12.5" Padding="7,3" Foreground="#C93B48" Visibility="Collapsed" Click="TodoListDelete_Click"/>
+                                        <Button x:Name="BtnTodoNewListHeader" Content="＋ 新建清单" Style="{StaticResource LinkButton}" FontSize="12.5" Padding="7,3" Visibility="Collapsed" Click="TodoNewList_Click"/>
+                                    </StackPanel>
+                                    <Border Grid.Column="1" Width="190" Height="36" CornerRadius="11" Background="#F6F8FD" BorderBrush="#DCE5F4" BorderThickness="1">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="32"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="28"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="#7F8CA6" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            <Grid Grid.Column="1">
+                                                <TextBox x:Name="TxtTodoSearch" Style="{StaticResource TodoInput}" Background="Transparent" BorderThickness="0" Padding="0,0,0,0" FontSize="13" VerticalContentAlignment="Center" TextChanged="TodoSearch_TextChanged"/>
+                                                <TextBlock x:Name="TodoSearchPlaceholder" Text="搜索待办…" FontSize="13" Foreground="#97A4BC" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                            </Grid>
+                                            <Button x:Name="BtnTodoSearchClear" Grid.Column="2" Visibility="Collapsed" Cursor="Hand" Background="Transparent" BorderThickness="0" AutomationProperties.Name="清空搜索" Click="TodoSearchClear_Click" ToolTip="清空搜索" FocusVisualStyle="{x:Null}">
+                                                <TextBlock Text="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10.5" Foreground="#7F8CA6" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                </Grid>
+
+                                <!-- 待办列表 / 空状态 -->
+                                <Grid Grid.Row="3">
+                                    <ScrollViewer x:Name="TodoScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
+                                        <StackPanel x:Name="TodoListPanel"/>
+                                    </ScrollViewer>
+                                    <StackPanel x:Name="TodoEmptyPanel" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16,10,16,30">
+                                        <Border Width="66" Height="66" CornerRadius="22" Background="#E8F0FF" HorizontalAlignment="Center">
+                                            <TextBlock x:Name="TodoEmptyIcon" Text="&#xE9D5;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="28" Foreground="#2F6BFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <TextBlock x:Name="TxtTodoEmptyTitle" Text="这里还没有待办" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,15,0,0"/>
+                                        <TextBlock x:Name="TxtTodoEmptySub" Text="在上方写一句，例如「明天下午 3 点 交报告 #工作 !高」，时间、标签和优先级会自动认出来。" FontSize="13.5" Foreground="#7F8CA6" MaxWidth="430" TextWrapping="Wrap" TextAlignment="Center" LineHeight="21" Margin="0,7,0,14"/>
+                                        <Button x:Name="BtnTodoEmptyAction" Content="写第一条待办" Style="{StaticResource SmallPrimaryButton}" Click="TodoEmptyAdd_Click" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Grid>
+                        </Grid>
+
+                        <!-- 待办详情 / 编辑浮层 -->
+                        <Grid x:Name="TodoDetailOverlay" Grid.RowSpan="2" Visibility="Collapsed" Background="#6610182C" Panel.ZIndex="50" MouseLeftButtonDown="TodoDetailBackdrop_MouseDown">
+                            <Border x:Name="TodoDetailCard" Width="440" HorizontalAlignment="Right" Margin="0,14,14,14" CornerRadius="22" Background="#F8FAFF" BorderBrush="#CCFFFFFF" BorderThickness="1">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="34" ShadowDepth="0" Opacity="0.30" Color="#0A1428"/>
+                                </Border.Effect>
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <Grid Margin="22,18,16,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="36" Height="36" CornerRadius="12" Background="#E8F0FF" VerticalAlignment="Center">
+                                            <TextBlock Text="&#xE70F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" Foreground="#2F6BFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock x:Name="TxtTodoDetailHeading" Text="待办详情" FontSize="17" FontWeight="SemiBold"/>
+                                            <TextBlock x:Name="TxtTodoDetailSub" Text="把要做的事写清楚，剩下的交给时间" FontSize="12" Foreground="#8A97AD" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="2" Width="32" Height="32" Style="{StaticResource GhostButton}" Padding="0" AutomationProperties.Name="关闭详情" Click="TodoDetailClose_Click" ToolTip="关闭（Esc）">
+                                            <TextBlock Text="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" Foreground="#5B6B86"/>
+                                        </Button>
+                                    </Grid>
+
+                                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel Margin="22,2,22,14">
+                                            <TextBlock Text="标题" FontSize="12.5" FontWeight="SemiBold" Foreground="#667793" Margin="0,0,0,6"/>
+                                            <TextBox x:Name="TxtTodoEditTitle" Style="{StaticResource TodoInput}" FontSize="15" FontWeight="SemiBold" MaxLength="200" Padding="12,10"/>
+
+                                            <TextBlock Text="备注 · 记事" FontSize="12.5" FontWeight="SemiBold" Foreground="#667793" Margin="0,14,0,6"/>
+                                            <TextBox x:Name="TxtTodoEditNote" Style="{StaticResource TodoInput}" Height="98" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Padding="12,9"/>
+
+                                            <TextBlock Text="日期" FontSize="12.5" FontWeight="SemiBold" Foreground="#667793" Margin="0,15,0,6"/>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox x:Name="TxtTodoEditDate" Style="{StaticResource TodoInput}" Padding="12,9" ToolTip="支持 2026-12-25、12月25日、12/25、今天、明天"/>
+                                                <TextBlock Grid.Column="1" Text="如 2026-12-25 / 明天" FontSize="11.5" Foreground="#97A4BC" VerticalAlignment="Center" Margin="9,0,0,0"/>
+                                            </Grid>
+                                            <WrapPanel Margin="0,7,0,0">
+                                                <Button Style="{StaticResource TodoChipButton}" Content="今天" Margin="0,0,6,0" Click="TodoEditDateChip_Click" Tag="today"/>
+                                                <Button Style="{StaticResource TodoChipButton}" Content="明天" Margin="0,0,6,0" Click="TodoEditDateChip_Click" Tag="tomorrow"/>
+                                                <Button Style="{StaticResource TodoChipButton}" Content="下周一" Margin="0,0,6,0" Click="TodoEditDateChip_Click" Tag="nextmon"/>
+                                                <Button Style="{StaticResource TodoChipButton}" Content="清除日期" Click="TodoEditDateChip_Click" Tag="clear"/>
+                                            </WrapPanel>
+
+                                            <Grid Margin="0,15,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Margin="0,0,12,0">
+                                                    <TextBlock Text="时间" FontSize="12.5" FontWeight="SemiBold" Foreground="#667793" Margin="0,0,0,6"/>
+                                                    <TextBox x:Name="TxtTodoEditTime" Style="{StaticResource TodoInput}" Padding="12,9" MaxLength="20" ToolTip="24 小时制；留空表示全天"/>
+                                                </StackPanel>
+                                                <CheckBox x:Name="ChkTodoEditReminder" Grid.Column="1" Style="{StaticResource RoundCheck}" Content="到期提醒" VerticalAlignment="Bottom" Margin="0,0,2,8" ToolTip="有具体时间时在到期时提醒；全天任务在当天 09:00 提醒"/>
+                                            </Grid>
+                                            <TextBlock Text="时间留空表示全天；全天任务默认当天 09:00 提醒。" FontSize="11.5" Foreground="#97A4BC" Margin="0,6,0,0"/>
+
+                                            <Grid Margin="0,15,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="12"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel>
+                                                    <TextBlock Text="所属清单" FontSize="12.5" FontWeight="SemiBold" Foreground="#667793" Margin="0,0,0,6"/>
+                                                    <ComboBox x:Name="TodoEditListCombo" Style="{StaticResource TodoCombo}" Height="38"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="优先级" FontSize="12.5" FontWeight="SemiBold" Foreground="#667793" Margin="0,0,0,6"/>
+                                                    <ComboBox x:Name="TodoEditPriorityCombo" Style="{StaticResource TodoCombo}" Height="38">
+                                                        <ComboBoxItem Content="无优先级"/>
+                                                        <ComboBoxItem Content="低优先级"/>
+                                                        <ComboBoxItem Content="中优先级"/>
+                                                        <ComboBoxItem Content="高优先级"/>
+                                                    </ComboBox>
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <Grid Margin="0,15,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="12"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel>
+                                                    <TextBlock Text="重复" FontSize="12.5" FontWeight="SemiBold" Foreground="#667793" Margin="0,0,0,6"/>
+                                                    <ComboBox x:Name="TodoEditRepeatCombo" Style="{StaticResource TodoCombo}" Height="38">
+                                                        <ComboBoxItem Content="不重复"/>
+                                                        <ComboBoxItem Content="每天"/>
+                                                        <ComboBoxItem Content="工作日"/>
+                                                        <ComboBoxItem Content="每周"/>
+                                                        <ComboBoxItem Content="每月"/>
+                                                        <ComboBoxItem Content="每年"/>
+                                                    </ComboBox>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="标签" FontSize="12.5" FontWeight="SemiBold" Foreground="#667793" Margin="0,0,0,6"/>
+                                                    <TextBox x:Name="TxtTodoEditTags" Style="{StaticResource TodoInput}" Height="38" Padding="11,4" ToolTip="多个标签用空格或逗号分隔"/>
+                                                </StackPanel>
+                                            </Grid>
+                                            <TextBlock Text="标签用空格或逗号分隔；完成重复任务后会自动生成下一次。" FontSize="11.5" Foreground="#97A4BC" Margin="0,6,0,0"/>
+                                            <TextBlock x:Name="TxtTodoEditMeta" Text="" FontSize="11.5" Foreground="#97A4BC" Margin="0,14,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </ScrollViewer>
+
+                                    <Border Grid.Row="2" BorderBrush="#E4EBF7" BorderThickness="0,1,0,0" Padding="22,12">
+                                        <Grid>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button x:Name="BtnTodoEditDelete" Style="{StaticResource GhostButton}" Content="删除" Foreground="#C93B48" Background="#FFF3F4" BorderBrush="#F2D2D7" Padding="13,8" Click="TodoEditDelete_Click"/>
+                                                <Button x:Name="BtnTodoEditRestore" Style="{StaticResource GhostButton}" Content="恢复待办" Visibility="Collapsed" Padding="13,8" Margin="8,0,0,0" Click="TodoEditRestore_Click"/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <Button Style="{StaticResource GhostButton}" Content="取消" Padding="14,8" Margin="0,0,8,0" Click="TodoDetailClose_Click"/>
+                                                <Button x:Name="BtnTodoEditSave" Style="{StaticResource PrimaryButton}" Content="保存" Padding="20,8" Click="TodoEditSave_Click" ToolTip="保存修改（Ctrl+Enter）"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Grid>
+
                     <!-- ==================== 更新记录 ==================== -->
                     <Grid x:Name="PageHistory" Visibility="Collapsed">
                         <Grid.RowDefinitions>
@@ -1639,7 +2182,7 @@
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Margin="0,0,20,0">
                                             <TextBlock Text="键盘快捷键" FontSize="17" FontWeight="SemiBold"/>
-                                            <TextBlock Text="Ctrl+F 搜索软件，F5 重新扫描，Esc 取消扫描或清空搜索，Ctrl+1~9 快速切换页面。" FontSize="14" Foreground="#4E5D7A" TextWrapping="Wrap" LineHeight="22" Margin="0,6,0,0"/>
+                                            <TextBlock Text="Ctrl+F 搜索（在待办页搜待办），Ctrl+T 打开待办记事，F5 重新扫描，Esc 关闭待办详情或清空搜索，Ctrl+1~9 快速切换页面。" FontSize="14" Foreground="#4E5D7A" TextWrapping="Wrap" LineHeight="22" Margin="0,6,0,0"/>
                                         </StackPanel>
                                         <Button Grid.Column="1" Style="{StaticResource GhostButton}" Content="快捷键一览 (F1)" VerticalAlignment="Center" Click="ShowShortcuts_Click"/>
                                     </Grid>
@@ -1965,6 +2508,20 @@
                 <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="SnackIcon" Text="&#xE930;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="#8FE3C3" VerticalAlignment="Center"/>
                     <TextBlock x:Name="SnackText" Text="" FontSize="14" Foreground="#FFFFFF" Margin="9,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="560"/>
+                    <Button x:Name="BtnSnackAction" Content="撤销" Visibility="Collapsed" Click="SnackAction_Click" Cursor="Hand" Focusable="False"
+                            Foreground="#FFFFFF" FontSize="13.5" FontWeight="SemiBold" Margin="12,0,0,0" Padding="10,4" VerticalAlignment="Center" ToolTip="撤销刚才的操作">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="snackBtnBd" Background="#26FFFFFF" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="snackBtnBd" Property="Background" Value="#40FFFFFF"/></Trigger>
+                                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="snackBtnBd" Property="Background" Value="#55FFFFFF"/></Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
                 </StackPanel>
             </Border>
         </Grid>

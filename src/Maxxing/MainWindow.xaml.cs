@@ -47,6 +47,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _updateCts;
     private readonly DispatcherTimer _snackTimer = new() { Interval = TimeSpan.FromSeconds(2.8) };
     private int _snackToken;
+    private Action? _snackAction;
     private readonly DispatcherTimer _updateProgressTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly Stopwatch _updateElapsed = new();
     private readonly object _updateProgLock = new();
@@ -380,6 +381,10 @@ public partial class MainWindow : Window
                 bool save = (id & 0x10) != 0;
                 Dispatcher.BeginInvoke(new Action(async () => await HandleLayoutHotkeyAsync(slot, save)));
             }
+            else if (id == TodoHotkeyId)
+            {
+                Dispatcher.BeginInvoke(new Action(ShowTodoQuickCapture));
+            }
         }
         return IntPtr.Zero;
     }
@@ -430,6 +435,7 @@ public partial class MainWindow : Window
         if (_tray != null) return;
         _tray = new TrayIconService(Storage.IsDevEdition ? "Maxxing 开发版" : "Maxxing");
         _tray.OpenRequested += () => Dispatcher.BeginInvoke(new Action(ShowMainWindow));
+        _tray.TodoRequested += () => Dispatcher.BeginInvoke(new Action(ShowTodoQuickCapture));
         _tray.ExitRequested += () => Dispatcher.BeginInvoke(new Action(ExitApplication));
         _tray.SettingsRequested += () => Dispatcher.BeginInvoke(new Action(() => { ShowMainWindow(); NavSettings.IsChecked = true; }));
         _tray.CheckUpdateRequested += () => Dispatcher.BeginInvoke(new Action(async () => { ShowMainWindow(); await CheckSelfUpdateAsync(); }));
@@ -511,6 +517,7 @@ public partial class MainWindow : Window
         SyncCloseActionRadios();
         UpdateDeepOffHints();
         TxtDataDir.Text = Storage.DataDir;
+        InitTodoPage();
         InitAdminState();
         LoadHistory();
         GlassSlider.Value = Math.Clamp(_settings.GlassLevel, 0, 100);
@@ -568,7 +575,7 @@ public partial class MainWindow : Window
         var pages = new FrameworkElement?[]
         {
             PageOverview, PageVerified, PageUncertain, PageIntercepted, PageGreen, PageBattery,
-            PageRelease, PagePicks, PageLayout, PageUsage, PageTimeUse, PageHistory, PageSettings, PageAbout
+            PageRelease, PagePicks, PageLayout, PageUsage, PageTimeUse, PageTodo, PageHistory, PageSettings, PageAbout
         };
         foreach (var page in pages)
         {
@@ -638,6 +645,7 @@ public partial class MainWindow : Window
             NavGroupOverview.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
             NavGroupUpdate.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
             NavGroupLocal.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            NavGroupProductivity.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
             NavGroupTools.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
 
             var compactNav = (Style)FindResource("CompactNavRadio");
@@ -646,7 +654,7 @@ public partial class MainWindow : Window
             {
                 (NavOverview, "总览"), (NavVerified, "可更新"), (NavUncertain, "待确认"), (NavIntercepted, "已拦截误报"),
                 (NavHistory, "更新记录"), (NavGreen, "绿色版"), (NavPicks, "软件推荐"), (NavBattery, "外设电量"),
-                (NavRelease, "解除占用"), (NavLayout, "桌面布局"), (NavUsage, "AI 额度"), (NavTimeUse, "使用时长"),
+                (NavTodo, "待办记事"), (NavRelease, "解除占用"), (NavLayout, "桌面布局"), (NavUsage, "AI 额度"), (NavTimeUse, "使用时长"),
                 (NavSettings, "设置"), (NavAbout, "关于")
             };
             foreach (var (rb, tip) in navItems)
@@ -724,6 +732,7 @@ public partial class MainWindow : Window
             PicksListPanel.Columns = compact ? 2 : 3;
             LayoutListPanel.Columns = compact ? 2 : 3;
             TimeStatPanel.Columns = compact ? 2 : 4;
+            ApplyTodoResponsive(compact);
 
             if (changed && _batteryUiReady && _batterySnap != null && !_batteryBusy)
             {
@@ -778,6 +787,7 @@ public partial class MainWindow : Window
         _batteryEventTimer.Stop();
         try { _batteryEvents.Stop(); } catch { }
         UnregisterLayoutHotkeys();
+        StopTodoRuntime();
         _usageTimer.Stop();
         _layoutTimer.Stop();
         _layoutRestoreDelay.Stop();
@@ -899,16 +909,24 @@ public partial class MainWindow : Window
     }
 
     // ==================== 轻提示与快捷键 ====================
-    private void ShowSnack(string text, bool success = true, int ms = 2800)
+    private void ShowSnack(string text, bool success = true, int ms = 2800, Action? action = null, string actionLabel = "撤销")
     {
         if (SnackBar == null || SnackText == null || string.IsNullOrWhiteSpace(text)) return;
         _snackToken++;
+        _snackAction = action;
         SnackText.Text = text;
+        SnackText.MaxWidth = action != null ? 440 : 560;
         if (SnackIcon != null)
         {
             SnackIcon.Text = success ? "\uE930" : "\uE946";
             SnackIcon.Foreground = Brush(success ? "#8FE3C3" : "#A9C7FF");
         }
+        if (BtnSnackAction != null)
+        {
+            BtnSnackAction.Content = string.IsNullOrWhiteSpace(actionLabel) ? "撤销" : actionLabel;
+            BtnSnackAction.Visibility = action != null ? Visibility.Visible : Visibility.Collapsed;
+        }
+        SnackBar.IsHitTestVisible = action != null;
         SnackBar.Visibility = Visibility.Visible;
         SnackBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140))
         {
@@ -923,10 +941,22 @@ public partial class MainWindow : Window
         _snackTimer.Start();
     }
 
+    private void SnackAction_Click(object sender, RoutedEventArgs e)
+    {
+        var action = _snackAction;
+        _snackAction = null;
+        HideSnack();
+        try { action?.Invoke(); }
+        catch (Exception ex) { try { AppLog.Info("轻提示操作失败：" + ex.Message); } catch { } }
+    }
+
     private void HideSnack()
     {
         _snackTimer.Stop();
         if (SnackBar == null) return;
+        _snackAction = null;
+        if (BtnSnackAction != null) BtnSnackAction.Visibility = Visibility.Collapsed;
+        SnackBar.IsHitTestVisible = false;
         int token = _snackToken;
         var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(160))
         {
@@ -945,9 +975,48 @@ public partial class MainWindow : Window
         if (e.Handled) { base.OnPreviewKeyDown(e); return; }
         bool busyOverlay = (UpdateOverlay?.Visibility == Visibility.Visible) || (ReleaseOverlay?.Visibility == Visibility.Visible);
 
+        if (TodoDetailOverlay?.Visibility == Visibility.Visible && e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        {
+            e.Handled = true;
+            TodoEditSave_Click(this, new RoutedEventArgs());
+            return;
+        }
+
         if (e.Key == Key.Escape)
         {
+            if (TodoDetailOverlay?.Visibility == Visibility.Visible) { CloseTodoDetail(); e.Handled = true; return; }
             if (_isScanning) { RequestScanCancel(); e.Handled = true; return; }
+            if (!busyOverlay && PageTodo?.Visibility == Visibility.Visible)
+            {
+                if (TxtTodoSearch != null && TxtTodoSearch.Text.Length > 0)
+                {
+                    ClearTodoSearch();
+                    ShowSnack("已清空搜索");
+                    e.Handled = true;
+                    return;
+                }
+                if (TxtTodoQuickAdd != null && TxtTodoQuickAdd.Text.Length > 0)
+                {
+                    TxtTodoQuickAdd.Text = "";
+                    if (TxtTodoQuickNote != null) TxtTodoQuickNote.Text = "";
+                    if (TodoQuickNotePanel != null) TodoQuickNotePanel.Visibility = Visibility.Collapsed;
+                    e.Handled = true;
+                    return;
+                }
+                if (TxtTodoQuickNote != null && TxtTodoQuickNote.Text.Length > 0)
+                {
+                    TxtTodoQuickNote.Text = "";
+                    if (TodoQuickNotePanel != null) TodoQuickNotePanel.Visibility = Visibility.Collapsed;
+                    e.Handled = true;
+                    return;
+                }
+                if (TodoQuickNotePanel?.Visibility == Visibility.Visible)
+                {
+                    TodoQuickNotePanel.Visibility = Visibility.Collapsed;
+                    e.Handled = true;
+                    return;
+                }
+            }
             if (!busyOverlay && PageVerified?.Visibility == Visibility.Visible && SearchBox != null && SearchBox.Text.Length > 0)
             {
                 SearchBox.Text = "";
@@ -965,7 +1034,12 @@ public partial class MainWindow : Window
         }
         if (action == "search")
         {
-            if (!busyOverlay && !_isScanning) { FocusVerifiedSearch(); e.Handled = true; }
+            if (!busyOverlay && !_isScanning)
+            {
+                if (PageTodo?.Visibility == Visibility.Visible) FocusTodoSearch();
+                else FocusVerifiedSearch();
+                e.Handled = true;
+            }
             return;
         }
         if (action == "rescan")
@@ -989,6 +1063,7 @@ public partial class MainWindow : Window
                 "PageGreen" => NavGreen,
                 "PagePicks" => NavPicks,
                 "PageBattery" => NavBattery,
+                "PageTodo" => NavTodo,
                 "PageRelease" => NavRelease,
                 "PageSettings" => NavSettings,
                 _ => null
@@ -996,6 +1071,7 @@ public partial class MainWindow : Window
             if (target != null)
             {
                 target.IsChecked = true;
+                if (action == "PageTodo") FocusTodoQuickAdd();
                 e.Handled = true;
                 return;
             }
@@ -1023,6 +1099,7 @@ public partial class MainWindow : Window
             Key.D8 or Key.NumPad8 => "PageBattery",
             Key.D9 or Key.NumPad9 => "PageRelease",
             Key.D0 or Key.NumPad0 => "PageSettings",
+            Key.T => "PageTodo",
             _ => null
         };
     }
@@ -1053,12 +1130,17 @@ public partial class MainWindow : Window
     {
         string message =
             "窗口快捷键（Maxxing 在前台时生效）\n" +
-            "Ctrl+F　跳到「可更新」并聚焦搜索框\n" +
-            "Esc　　取消正在进行的扫描；在可更新页清空搜索\n" +
+            "Ctrl+F　可更新页聚焦搜索；在待办页聚焦待办搜索\n" +
+            "Esc　　取消正在进行的扫描；关闭待办详情（有未保存修改会先确认）或清空当前搜索 / 快速输入\n" +
             "F5 / Ctrl+R　重新扫描本机软件\n" +
             "Ctrl+1~9　依次直达：总览、可更新、待确认、已拦截误报、更新记录、绿色版、软件推荐、外设电量、解除占用\n" +
             "Ctrl+0　打开设置\n" +
+            "Ctrl+T　打开待办记事并聚焦输入框\n" +
+            "Enter　添加待办（在快速输入框里按 Shift+Enter 展开备注）\n" +
+            "Ctrl+Enter　保存待办编辑；在待办备注框里快速添加\n" +
             "F1　　查看这份快捷键说明\n\n" +
+            "待办全局热键（Maxxing 在后台也生效）\n" +
+            "Alt+Shift+A　随时呼出 Maxxing 快速记一笔\n\n" +
             "桌面布局全局热键（任何时候生效）\n" +
             "Ctrl+Alt+1~5　恢复对应槽位的布局\n" +
             "Ctrl+Alt+Shift+1~5　把当前桌面保存到对应槽位";
@@ -1076,6 +1158,7 @@ public partial class MainWindow : Window
         else if (ReferenceEquals(sender, NavGreen)) ShowPage(PageGreen);
         else if (ReferenceEquals(sender, NavPicks)) ShowPage(PagePicks);
         else if (ReferenceEquals(sender, NavBattery)) ShowPage(PageBattery);
+        else if (ReferenceEquals(sender, NavTodo)) ShowPage(PageTodo);
         else if (ReferenceEquals(sender, NavRelease)) ShowPage(PageRelease);
         else if (ReferenceEquals(sender, NavLayout)) ShowPage(PageLayout);
         else if (ReferenceEquals(sender, NavUsage)) ShowPage(PageUsage);
@@ -1092,7 +1175,7 @@ public partial class MainWindow : Window
         {
             ["PageOverview"] = NavOverview, ["PageVerified"] = NavVerified, ["PageUncertain"] = NavUncertain,
             ["PageIntercepted"] = NavIntercepted, ["PageGreen"] = NavGreen, ["PagePicks"] = NavPicks,
-            ["PageBattery"] = NavBattery, ["PageRelease"] = NavRelease, ["PageLayout"] = NavLayout,
+            ["PageBattery"] = NavBattery, ["PageTodo"] = NavTodo, ["PageRelease"] = NavRelease, ["PageLayout"] = NavLayout,
             ["PageUsage"] = NavUsage, ["PageTimeUse"] = NavTimeUse, ["PageHistory"] = NavHistory,
             ["PageSettings"] = NavSettings, ["PageAbout"] = NavAbout,
         };
@@ -1127,9 +1210,10 @@ public partial class MainWindow : Window
     private void ShowPage(FrameworkElement page)
     {
         _lastPageName = page.Name ?? "PageOverview";
-        foreach (var p in new FrameworkElement[] { PageOverview, PageVerified, PageUncertain, PageIntercepted, PageGreen, PagePicks, PageBattery, PageRelease, PageLayout, PageUsage, PageTimeUse, PageHistory, PageSettings, PageAbout })
+        foreach (var p in new FrameworkElement[] { PageOverview, PageVerified, PageUncertain, PageIntercepted, PageGreen, PagePicks, PageBattery, PageRelease, PageLayout, PageUsage, PageTimeUse, PageTodo, PageHistory, PageSettings, PageAbout })
             p.Visibility = ReferenceEquals(p, page) ? Visibility.Visible : Visibility.Collapsed;
         if (ReferenceEquals(page, PageBattery)) RefreshBatteryData(silent: true);
+        if (ReferenceEquals(page, PageTodo)) RefreshTodoPageOnShow();
         if (ReferenceEquals(page, PagePicks) && _picksUiReady) RefreshPicksPage(force: false);
         if (ReferenceEquals(page, PageLayout) && _layoutUiReady) RefreshLayoutPage();
         if (ReferenceEquals(page, PageUsage) && _usageUiReady) RefreshUsageData(silent: true);

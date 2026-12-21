@@ -16,6 +16,7 @@ public sealed class TrayIconService : IDisposable
     private readonly Forms.ToolStripMenuItem _pauseBattery;
 
     public event Action? OpenRequested;
+    public event Action? TodoRequested;
     public event Action? ExitRequested;
     public event Action? CheckUpdateRequested;
     public event Action? SettingsRequested;
@@ -33,6 +34,8 @@ public sealed class TrayIconService : IDisposable
             Font = new Drawing.Font(_menu.Font, Drawing.FontStyle.Bold),
         };
         open.Click += (_, _) => OpenRequested?.Invoke();
+        var todo = new Forms.ToolStripMenuItem("待办记事");
+        todo.Click += (_, _) => TodoRequested?.Invoke();
         var checkUpdate = new Forms.ToolStripMenuItem("检查更新");
         checkUpdate.Click += (_, _) => CheckUpdateRequested?.Invoke();
         var settings = new Forms.ToolStripMenuItem("打开设置");
@@ -42,6 +45,7 @@ public sealed class TrayIconService : IDisposable
         var exit = new Forms.ToolStripMenuItem("退出 Maxxing");
         exit.Click += (_, _) => ExitRequested?.Invoke();
         _menu.Items.Add(open);
+        _menu.Items.Add(todo);
         _menu.Items.Add(checkUpdate);
         _menu.Items.Add(settings);
         _menu.Items.Add(_pauseBattery);

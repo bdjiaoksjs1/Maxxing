@@ -1041,6 +1041,259 @@ public partial class App : Application
             && Maxxing.MainWindow.ShortcutActionFor(Key.D0, ModifierKeys.Control) == "PageSettings");
         Check("快捷键：Ctrl+Alt+数字 不抢桌面布局全局热键", Maxxing.MainWindow.ShortcutActionFor(Key.D2, ModifierKeys.Control | ModifierKeys.Alt) == null);
         Check("快捷键：F1 打开快捷键说明", Maxxing.MainWindow.ShortcutActionFor(Key.F1, ModifierKeys.None) == "shortcuts");
+        Check("快捷键：Ctrl+T 打开待办记事，Ctrl+Alt+T 不抢占",
+            Maxxing.MainWindow.ShortcutActionFor(Key.T, ModifierKeys.Control) == "PageTodo"
+            && Maxxing.MainWindow.ShortcutActionFor(Key.T, ModifierKeys.Control | ModifierKeys.Alt) == null);
+
+        // --- 待办记事：自然语言解析 ---
+        var todoNow = new DateTime(2026, 12, 21, 10, 0, 0); // 周一
+        var todoLists = new List<TodoList>
+        {
+            new() { Id = TodoData.InboxListId, Name = "收集箱", Color = "#2F6BFF", SortOrder = 0 },
+            new() { Id = "work1", Name = "工作", Color = "#0E8F63", SortOrder = 1 },
+        };
+        var tp1 = TodoSmartParser.Parse("明天下午3点 开组会 #工作 !高", todoNow, todoLists);
+        Check("待办解析：明天下午 3 点 + 标签 + 优先级",
+            tp1.Title == "开组会" && tp1.DueAt == new DateTime(2026, 12, 22, 15, 0, 0) && tp1.HasDueTime
+            && tp1.Priority == TodoPriority.High && tp1.Tags.SequenceEqual(new[] { "工作" }),
+            $"{tp1.Title}|{tp1.DueAt}|{tp1.Priority}|{string.Join(",", tp1.Tags)}");
+        var tp2 = TodoSmartParser.Parse("周三上午九点半 体检 #健康", todoNow, todoLists);
+        Check("待办解析：星期三与中文数字半点",
+            tp2.Title == "体检" && tp2.DueAt == new DateTime(2026, 12, 23, 9, 30, 0) && tp2.HasDueTime
+            && tp2.Tags.SequenceEqual(new[] { "健康" }),
+            $"{tp2.Title}|{tp2.DueAt}");
+        var tp3a = TodoSmartParser.Parse("8:30 晨跑", todoNow, todoLists);
+        var tp3b = TodoSmartParser.Parse("11:30 午饭", todoNow, todoLists);
+        Check("待办解析：只写时间时今天已过顺延到明天，未过排今天",
+            tp3a.DueAt == new DateTime(2026, 12, 22, 8, 30, 0) && tp3a.Title == "晨跑"
+            && tp3b.DueAt == new DateTime(2026, 12, 21, 11, 30, 0) && tp3b.Title == "午饭",
+            $"{tp3a.DueAt}|{tp3b.DueAt}");
+        var tp4 = TodoSmartParser.Parse("12月25日 交报告", todoNow, todoLists);
+        var tp4b = TodoSmartParser.Parse("2026-12-31 23:00 跨年", todoNow, todoLists);
+        Check("待办解析：中文日期与 ISO 日期，全天任务不带时间",
+            tp4.Title == "交报告" && tp4.DueAt == new DateTime(2026, 12, 25) && !tp4.HasDueTime
+            && tp4b.Title == "跨年" && tp4b.DueAt == new DateTime(2026, 12, 31, 23, 0, 0) && tp4b.HasDueTime,
+            $"{tp4.DueAt}|{tp4.HasDueTime}|{tp4b.DueAt}");
+        var tp5a = TodoSmartParser.Parse("下周三 交材料", todoNow, todoLists);
+        var tp5b = TodoSmartParser.Parse("下下周一 复盘", todoNow, todoLists);
+        Check("待办解析：下周三与下下周一",
+            tp5a.DueAt == new DateTime(2026, 12, 30) && tp5a.Title == "交材料"
+            && tp5b.DueAt == new DateTime(2027, 1, 4) && tp5b.Title == "复盘",
+            $"{tp5a.DueAt}|{tp5b.DueAt}");
+        var tp6 = TodoSmartParser.Parse("每周三 晚上8点 复盘 #工作", todoNow, todoLists);
+        Check("待办解析：每周三晚上 8 点",
+            tp6.Title == "复盘" && tp6.DueAt == new DateTime(2026, 12, 23, 20, 0, 0) && tp6.Repeat == TodoRepeat.Weekly
+            && tp6.Tags.SequenceEqual(new[] { "工作" }),
+            $"{tp6.Title}|{tp6.DueAt}|{tp6.Repeat}");
+        var tp7a = TodoSmartParser.Parse("每天 8点 吃药", todoNow, todoLists);
+        var tp7b = TodoSmartParser.Parse("每个工作日 18点 写日报", todoNow, todoLists);
+        var tp7c = TodoSmartParser.Parse("每月1号 10点 交房租", todoNow, todoLists);
+        var tp7d = TodoSmartParser.Parse("每年1月1日 元旦", todoNow, todoLists);
+        Check("待办解析：每天 / 工作日 / 每月 / 每年重复",
+            tp7a.Repeat == TodoRepeat.Daily && tp7a.DueAt == new DateTime(2026, 12, 22, 8, 0, 0) && tp7a.Title == "吃药"
+            && tp7b.Repeat == TodoRepeat.Weekdays && tp7b.DueAt == new DateTime(2026, 12, 21, 18, 0, 0)
+            && tp7c.Repeat == TodoRepeat.Monthly && tp7c.DueAt == new DateTime(2027, 1, 1, 10, 0, 0)
+            && tp7d.Repeat == TodoRepeat.Yearly && tp7d.DueAt == new DateTime(2027, 1, 1),
+            $"{tp7a.DueAt}|{tp7b.DueAt}|{tp7c.DueAt}|{tp7d.DueAt}");
+        var tp8a = TodoSmartParser.Parse("整理方案 +工作 #方案", todoNow, todoLists);
+        var tp8b = TodoSmartParser.Parse("学习 C++", todoNow, todoLists);
+        Check("待办解析：+清单只匹配已有清单，不吞 C++",
+            tp8a.ListId == "work1" && tp8a.Title == "整理方案" && tp8a.Tags.SequenceEqual(new[] { "方案" })
+            && tp8b.ListId == null && tp8b.Title == "学习 C++",
+            $"{tp8a.Title}|{tp8a.ListId}|{tp8b.Title}");
+        var tp9 = TodoSmartParser.Parse("看文档 https://a.com/#abc 联系 a#b #工作", todoNow, todoLists);
+        Check("待办解析：#标签忽略 URL 和邮箱/字母前缀里的 #",
+            tp9.Tags.SequenceEqual(new[] { "工作" }), string.Join(",", tp9.Tags));
+        var tp10a = TodoSmartParser.Parse("今晚 整理房间", todoNow, todoLists);
+        var tp10b = TodoSmartParser.Parse("明早 跑步", todoNow, todoLists);
+        var tp10c = TodoSmartParser.Parse("今晚8点 看电影", todoNow, todoLists);
+        Check("待办解析：今晚 / 明早默认时段与显式时间",
+            tp10a.DueAt == new DateTime(2026, 12, 21, 20, 0, 0) && tp10a.Title == "整理房间"
+            && tp10b.DueAt == new DateTime(2026, 12, 22, 9, 0, 0) && tp10b.Title == "跑步"
+            && tp10c.DueAt == new DateTime(2026, 12, 21, 20, 0, 0) && tp10c.Title == "看电影",
+            $"{tp10a.DueAt}|{tp10b.DueAt}|{tp10c.DueAt}|{tp10c.Title}");
+        var tp11 = TodoSmartParser.Parse("整理桌面 p2 #效率", todoNow, todoLists);
+        var tp12 = TodoSmartParser.Parse("明天 开会", todoNow, todoLists);
+        Check("待办解析：p2 优先级与纯日期全天",
+            tp11.Priority == TodoPriority.Medium && tp11.Title == "整理桌面" && tp11.Tags.SequenceEqual(new[] { "效率" })
+            && tp12.DueAt == new DateTime(2026, 12, 22) && !tp12.HasDueTime && tp12.Title == "开会",
+            $"{tp11.Priority}|{tp11.Title}|{tp12.DueAt}");
+
+        // --- 待办记事：重复推进、完成与恢复 ---
+        var advDaily = TodoRules.AdvanceDue(new DateTime(2026, 1, 31, 8, 0, 0), true, TodoRepeat.Daily);
+        var advWeekday = TodoRules.AdvanceDue(new DateTime(2026, 12, 25, 18, 0, 0), true, TodoRepeat.Weekdays); // 周五
+        var advMonthly = TodoRules.AdvanceDue(new DateTime(2026, 1, 31, 8, 0, 0), true, TodoRepeat.Monthly);
+        var advYearly = TodoRules.AdvanceDue(new DateTime(2024, 2, 29, 8, 0, 0), true, TodoRepeat.Yearly);
+        Check("待办重复：每天跨月、工作日跳周末、月末与闰年",
+            advDaily == new DateTime(2026, 2, 1, 8, 0, 0)
+            && advWeekday == new DateTime(2026, 12, 28, 18, 0, 0)
+            && advMonthly == new DateTime(2026, 2, 28, 8, 0, 0)
+            && advYearly == new DateTime(2025, 2, 28, 8, 0, 0),
+            $"{advDaily}|{advWeekday}|{advMonthly}|{advYearly}");
+
+        var repData = TodoData.CreateDefault();
+        var repItem = new TodoItem
+        {
+            Id = "rep1", Title = "吃药", ListId = TodoData.InboxListId,
+            DueAt = new DateTime(2026, 12, 21, 8, 0, 0), HasDueTime = true,
+            Repeat = TodoRepeat.Daily, ReminderEnabled = true, ReminderAt = new DateTime(2026, 12, 21, 8, 0, 0),
+        };
+        repData.Items.Add(repItem);
+        var doneItem = TodoRules.ToggleComplete(repData, "rep1", todoNow, out var nextItem);
+        Check("待办重复：完成后生成下一次，保留提醒并换新 Id",
+            doneItem != null && doneItem.IsCompleted && doneItem.CompletedAt == todoNow
+            && nextItem != null && nextItem.Id != "rep1" && !nextItem.IsCompleted
+            && nextItem.DueAt == new DateTime(2026, 12, 22, 8, 0, 0)
+            && nextItem.ReminderEnabled && nextItem.ReminderAt == nextItem.DueAt
+            && repData.Items.Count == 2,
+            $"next={nextItem?.DueAt} count={repData.Items.Count}");
+        var restored = TodoRules.ToggleComplete(repData, "rep1", todoNow.AddMinutes(1), out var noneNext);
+        Check("待办：已完成任务可恢复，非重复任务不生成下一次",
+            restored != null && !restored.IsCompleted && restored.CompletedAt == null && noneNext == null && repData.Items.Count == 2);
+
+        var undoData = TodoData.CreateDefault();
+        var undoRep = new TodoItem
+        {
+            Id = "rep2", Title = "复盘", ListId = TodoData.InboxListId,
+            DueAt = new DateTime(2026, 12, 21, 8, 0, 0), HasDueTime = true,
+            Repeat = TodoRepeat.Daily, ReminderEnabled = true, ReminderAt = new DateTime(2026, 12, 21, 8, 0, 0),
+        };
+        undoData.Items.Add(undoRep);
+        TodoRules.ToggleComplete(undoData, "rep2", todoNow, out var undoNext);
+        bool undone = TodoRules.UndoComplete(undoData, "rep2", undoNext?.Id, todoNow.AddSeconds(4));
+        Check("待办撤销完成：恢复原任务、移除重复生成的下一次并还原提醒",
+            undone && !undoRep.IsCompleted && undoRep.CompletedAt == null
+            && undoData.Items.Count == 1 && TodoRules.FindItem(undoData, undoNext!.Id) == null
+            && undoRep.ReminderEnabled && undoRep.ReminderAt == new DateTime(2026, 12, 21, 8, 0, 0) && undoRep.ReminderNotified,
+            $"count={undoData.Items.Count} nextExists={TodoRules.FindItem(undoData, undoNext!.Id) != null}");
+
+        var undoSimple = TodoData.CreateDefault();
+        undoSimple.Items.Add(new TodoItem { Id = "once", Title = "寄快递", ListId = TodoData.InboxListId });
+        TodoRules.ToggleComplete(undoSimple, "once", todoNow, out var onceNext);
+        bool undoneOnce = TodoRules.UndoComplete(undoSimple, "once", onceNext?.Id, todoNow.AddSeconds(3));
+        Check("待办撤销完成：普通任务恢复为未完成，重复撤销会被拒绝",
+            undoneOnce && undoSimple.Items.Count == 1 && undoSimple.Items[0].CompletedAt == null
+            && !TodoRules.UndoComplete(undoSimple, "once", null, todoNow.AddSeconds(5)));
+
+        // --- 待办记事：视图过滤、分组、搜索、提醒 ---
+        var fdata = TodoData.CreateDefault();
+        fdata.Lists.Add(new TodoList { Id = "work1", Name = "工作", Color = "#0E8F63", SortOrder = 1 });
+        TodoItem MakeItem(string id, string title, string listId, DateTime? due, bool hasTime, TodoPriority p = TodoPriority.None, DateTime? completed = null, string note = "", params string[] tags)
+            => new()
+            {
+                Id = id, Title = title, ListId = listId, DueAt = due, HasDueTime = hasTime, Priority = p,
+                CompletedAt = completed, Note = note, Tags = tags.ToList(),
+            };
+        var fOverdue = MakeItem("overdue", "逾期任务", TodoData.InboxListId, todoNow.Date.AddDays(-1).AddHours(10), true);
+        var fToday = MakeItem("today", "今天写报告", "work1", todoNow.Date.AddHours(18), true, TodoPriority.High, null, "记得带电脑", "工作", "重要");
+        var fTomorrow = MakeItem("tomorrow", "明天开会", TodoData.InboxListId, todoNow.Date.AddDays(1), false);
+        var fFar = MakeItem("far", "下下周计划", TodoData.InboxListId, todoNow.Date.AddDays(8), false);
+        var fNoDate = MakeItem("nodate", "想法记录", TodoData.InboxListId, null, false);
+        var fDone = MakeItem("done", "已完成任务", TodoData.InboxListId, null, false, completed: todoNow.Date.AddHours(9));
+        fdata.Items.AddRange(new[] { fOverdue, fToday, fTomorrow, fFar, fNoDate, fDone });
+        int cntToday = TodoRules.CountForView(fdata, TodoRules.ViewToday, todoNow);
+        int cntNext7 = TodoRules.CountForView(fdata, TodoRules.ViewNext7, todoNow);
+        int cntInbox = TodoRules.CountForView(fdata, TodoRules.ViewInbox, todoNow);
+        int cntWork = TodoRules.CountForView(fdata, TodoRules.ListViewKey("work1"), todoNow);
+        int cntDone = TodoRules.CountForView(fdata, TodoRules.ViewCompleted, todoNow);
+        Check("待办视图：今天含逾期、最近 7 天、收集箱、自定义清单与已完成计数",
+            cntToday == 2 && cntNext7 == 2 && cntInbox == 4 && cntWork == 1 && cntDone == 1,
+            $"today={cntToday} next7={cntNext7} inbox={cntInbox} work={cntWork} done={cntDone}");
+        var todayFiltered = TodoRules.Filter(fdata, TodoRules.ViewToday, "", todoNow).ToList();
+        var todayGroups = TodoRules.Group(fdata, todayFiltered, TodoRules.ViewToday, todoNow);
+        Check("待办视图：今天分组把逾期排在前，按到期时间排序",
+            todayFiltered.Count == 2 && todayGroups.Count >= 2 && todayGroups[0].IsOverdue
+            && todayGroups[0].Items[0].Id == "overdue" && todayFiltered[0].Id == "overdue" && todayFiltered[1].Id == "today");
+        Check("待办搜索：标题 / 备注 / 标签多词同时命中",
+            TodoRules.Filter(fdata, TodoRules.ViewAll, "报告", todoNow).Select(i => i.Id).SequenceEqual(new[] { "today" })
+            && TodoRules.Filter(fdata, TodoRules.ViewAll, "工作 电脑", todoNow).Select(i => i.Id).SequenceEqual(new[] { "today" })
+            && !TodoRules.Filter(fdata, TodoRules.ViewAll, "不存在", todoNow).Any());
+        var completedView = TodoRules.Filter(fdata, TodoRules.ViewCompleted, "", todoNow).ToList();
+        Check("待办视图：已完成按完成时间倒序", completedView.Count == 1 && completedView[0].Id == "done");
+
+        var remData = TodoData.CreateDefault();
+        var rem1 = new TodoItem { Id = "r1", Title = "提醒一", ListId = TodoData.InboxListId, DueAt = todoNow.AddMinutes(-10), HasDueTime = true, ReminderEnabled = true, ReminderAt = todoNow.AddMinutes(-10) };
+        var rem2 = new TodoItem { Id = "r2", Title = "提醒二", ListId = TodoData.InboxListId, DueAt = todoNow.AddMinutes(-5), HasDueTime = true, ReminderEnabled = true, ReminderAt = todoNow.AddMinutes(-5) };
+        var remDone = new TodoItem { Id = "r3", Title = "已完成不提醒", ListId = TodoData.InboxListId, DueAt = todoNow.AddMinutes(-6), HasDueTime = true, ReminderEnabled = true, ReminderAt = todoNow.AddMinutes(-6), CompletedAt = todoNow.AddMinutes(-2) };
+        var remFuture = new TodoItem { Id = "r4", Title = "未来提醒", ListId = TodoData.InboxListId, DueAt = todoNow.AddMinutes(30), HasDueTime = true, ReminderEnabled = true, ReminderAt = todoNow.AddMinutes(30) };
+        remData.Items.AddRange(new[] { rem1, rem2, remDone, remFuture });
+        var due1 = TodoRules.TakeDueReminders(remData, todoNow);
+        var due2 = TodoRules.TakeDueReminders(remData, todoNow);
+        Check("待办提醒：只取已到期未通知的未完成项，且不会重复提醒",
+            due1.Count == 2 && due1.All(i => i.Id is "r1" or "r2") && due1.All(i => i.ReminderNotified)
+            && remDone.ReminderNotified == false && remFuture.ReminderNotified == false && due2.Count == 0,
+            $"first={due1.Count} second={due2.Count}");
+
+        var parsedTomorrow = TodoSmartParser.Parse("明天下午3点 开会", todoNow, todoLists);
+        var builtTimed = TodoRules.BuildFromParse(parsedTomorrow, TodoData.InboxListId, "带电脑", TodoPriority.Low, todoNow);
+        var parsedAllDay = TodoSmartParser.Parse("明天 开会", todoNow, todoLists);
+        var builtAllDay = TodoRules.BuildFromParse(parsedAllDay, TodoData.InboxListId, "", TodoPriority.None, todoNow);
+        var parsedPast = TodoSmartParser.Parse("今天 开会", todoNow, todoLists);
+        var builtPast = TodoRules.BuildFromParse(parsedPast, TodoData.InboxListId, "", TodoPriority.None, todoNow);
+        Check("待办提醒：定时任务到期即提醒，全天任务当天 9 点提醒，已过时间不开启提醒",
+            builtTimed.ReminderEnabled && builtTimed.ReminderAt == new DateTime(2026, 12, 22, 15, 0, 0)
+            && builtTimed.Priority == TodoPriority.Low && builtTimed.Note == "带电脑"
+            && builtAllDay.ReminderEnabled && builtAllDay.ReminderAt == new DateTime(2026, 12, 22, 9, 0, 0)
+            && !builtPast.ReminderEnabled && builtPast.ReminderAt == null,
+            $"{builtTimed.ReminderAt}|{builtAllDay.ReminderAt}|{builtPast.ReminderEnabled}");
+
+        // --- 待办记事：编辑器日期时间与本地存储/备份 ---
+        bool d1ok = TodoSmartParser.TryParseEditorDate("2026-12-25", todoNow, out var d1);
+        bool d2ok = TodoSmartParser.TryParseEditorDate("明天", todoNow, out var d2);
+        bool d3ok = TodoSmartParser.TryParseEditorDate("12月25日", todoNow, out var d3);
+        bool d4bad = TodoSmartParser.TryParseEditorDate("不是日期", todoNow, out _);
+        Check("待办编辑：日期支持 yyyy-MM-dd / 明天 / 12月25日，非法输入拒绝",
+            d1ok && d1.Date == new DateTime(2026, 12, 25) && d2ok && d2.Date == new DateTime(2026, 12, 22)
+            && d3ok && d3.Date == new DateTime(2026, 12, 25) && !d4bad);
+        bool t1ok = TodoSmartParser.TryParseEditorTime("15:30", out int th1, out int tm1, out bool thas1);
+        bool t2ok = TodoSmartParser.TryParseEditorTime("下午3点半", out int th2, out int tm2, out bool thas2);
+        bool t3ok = TodoSmartParser.TryParseEditorTime("", out _, out _, out bool thas3);
+        bool t4bad = TodoSmartParser.TryParseEditorTime("25:00", out _, out _, out _);
+        Check("待办编辑：时间支持 15:30 / 下午3点半 / 留空全天，非法时间拒绝",
+            t1ok && th1 == 15 && tm1 == 30 && thas1
+            && t2ok && th2 == 15 && tm2 == 30 && thas2
+            && t3ok && !thas3 && !t4bad,
+            $"{t1ok}:{th1}:{tm1}|{t2ok}:{th2}:{tm2}|{t3ok}:{thas3}|{t4bad}");
+
+        string todoTmp = Path.Combine(Path.GetTempPath(), "maxxing-todo-ut-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(todoTmp);
+            var storeData = TodoData.CreateDefault();
+            storeData.Lists.Add(new TodoList { Id = "s1", Name = "学习", Color = "#7A5AF8", SortOrder = 2 });
+            storeData.Items.Add(new TodoItem { Id = "i1", Title = "背单词", ListId = "s1", Note = "每天 30 个", Tags = new List<string> { "英语" }, Repeat = TodoRepeat.Daily, DueAt = new DateTime(2026, 12, 21), Priority = TodoPriority.Medium, CreatedAt = todoNow });
+            TodoStore.Save(storeData, todoTmp);
+            var loadedData = TodoStore.Load(todoTmp);
+            Check("待办存储：保存后完整读回清单、标签、备注与重复规则",
+                loadedData.Lists.Count == 2 && loadedData.Lists.Any(l => l.Name == "学习" && l.Color == "#7A5AF8")
+                && loadedData.Items.Count == 1 && loadedData.Items[0].Title == "背单词" && loadedData.Items[0].Note == "每天 30 个"
+                && loadedData.Items[0].Tags.SequenceEqual(new[] { "英语" }) && loadedData.Items[0].Repeat == TodoRepeat.Daily
+                && loadedData.Items[0].Priority == TodoPriority.Medium);
+
+            string backupZip = Path.Combine(todoTmp, "backup.zip");
+            var backupRes = BackupService.Export(backupZip, false, todoTmp);
+            bool hasTodoEntry = false;
+            if (backupRes.Ok && File.Exists(backupZip))
+            {
+                using var za = System.IO.Compression.ZipFile.OpenRead(backupZip);
+                hasTodoEntry = za.Entries.Any(e => string.Equals(e.FullName, "todos.json", StringComparison.OrdinalIgnoreCase));
+            }
+            Check("待办备份：备份包包含 todos.json，恢复时可一并带上", backupRes.Ok && hasTodoEntry, backupRes.Message);
+
+            File.WriteAllText(Path.Combine(todoTmp, "todos.json"), "{ 这不是合法 JSON");
+            var recovered = TodoStore.Load(todoTmp);
+            Check("待办存储：数据损坏时自动备份损坏文件并回到可用空数据",
+                recovered.Items.Count == 0 && recovered.Lists.Any(l => l.Id == TodoData.InboxListId)
+                && Directory.GetFiles(todoTmp, "todos.corrupt-*.json").Length >= 1);
+        }
+        catch (Exception tex)
+        {
+            Check("待办存储与备份测试执行", false, tex.Message);
+        }
+        finally
+        {
+            try { if (Directory.Exists(todoTmp)) Directory.Delete(todoTmp, true); } catch { }
+        }
 
         try
         {
