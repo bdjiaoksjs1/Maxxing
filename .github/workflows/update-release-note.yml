@@ -30,7 +30,7 @@ jobs:
           "@
           $payload = @{ body = $body } | ConvertTo-Json -Depth 3
           try {
-            Invoke-RestMethod -Method Patch -Uri "https://api.github.com/repos/bdjiaoksjs1/Maxxing/releases/tags/v3.3.14" -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json"; "User-Agent" = "github-actions" } -Body $payload -ContentType "application/json; charset=utf-8" | Out-Null
+            Invoke-RestMethod -Method Patch -Uri "https://api.github.com/repos/bdjiaoksjs1/Maxxing/releases/491358285" -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json"; "User-Agent" = "github-actions" } -Body $payload -ContentType "application/json; charset=utf-8" | Out-Null
             Write-Host "release note updated"
           } catch {
             Write-Host $_.Exception.Message
