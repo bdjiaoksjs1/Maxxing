@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   update:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - name: Update v3.3.14 release body
         shell: pwsh
@@ -29,6 +29,11 @@ jobs:
           下载后可用 `Maxxing.exe.sha256` 校验文件完整性。
           "@
           $payload = @{ body = $body } | ConvertTo-Json -Depth 3
-          $bytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
-          Invoke-RestMethod -Method Patch -Uri "https://api.github.com/repos/bdjiaoksjs1/Maxxing/releases/tags/v3.3.14" -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" } -Body $bytes -ContentType "application/json; charset=utf-8" | Out-Null
-          Write-Host "release note updated"
+          try {
+            Invoke-RestMethod -Method Patch -Uri "https://api.github.com/repos/bdjiaoksjs1/Maxxing/releases/tags/v3.3.14" -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json"; "User-Agent" = "github-actions" } -Body $payload -ContentType "application/json; charset=utf-8" | Out-Null
+            Write-Host "release note updated"
+          } catch {
+            Write-Host $_.Exception.Message
+            if ($_.ErrorDetails) { Write-Host $_.ErrorDetails.Message }
+            throw
+          }
