@@ -1,0 +1,20 @@
+<Window x:Class="Maxxing.ConfirmDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize" ShowInTaskbar="False"
+        SizeToContent="WidthAndHeight" WindowStartupLocation="CenterOwner"
+        FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="15" Foreground="#17213A">
+    <Border Background="#F5FFFFFF" CornerRadius="22" Width="500" Padding="30,26" Margin="18" BorderBrush="#E6FFFFFF" BorderThickness="1" MouseLeftButtonDown="Root_MouseLeftButtonDown">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="40" ShadowDepth="10" Direction="270" Opacity="0.22" Color="#101B3A"/>
+        </Border.Effect>
+        <StackPanel>
+            <TextBlock x:Name="TxtTitle" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock x:Name="TxtMessage" FontSize="15" Foreground="#4E5D7A" TextWrapping="Wrap" LineHeight="24" Margin="0,12,0,0"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
+                <Button Style="{StaticResource GhostButton}" Content="取消" Click="Cancel_Click" IsCancel="True" MinWidth="96" Padding="18,10"/>
+                <Button x:Name="BtnOk" Style="{StaticResource PrimaryButton}" Click="Ok_Click" Margin="12,0,0,0" MinWidth="112" Padding="20,10" IsDefault="True"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

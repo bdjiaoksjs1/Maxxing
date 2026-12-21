@@ -77,7 +77,7 @@ Free code signing provided by [SignPath.io](https://signpath.io), certificate by
 ## 源码与构建
 
 ```
-src/ClearLens/            # WPF 项目，目标 net10.0-windows
+src/Maxxing/            # WPF 项目，目标 net10.0-windows
   Services/               # 扫描、核验、占用、电量、使用时长、桌面布局、额度
   Dialogs/                # 应用内对话框与平台配置窗口
   Models/
@@ -86,15 +86,15 @@ src/ClearLens/            # WPF 项目，目标 net10.0-windows
 
 ```powershell
 # 稳定版（公开 Release 用，蓝色图标）
-dotnet publish src/ClearLens/ClearLens.csproj -c Release -r win-x64 --self-contained true `
+dotnet publish src/Maxxing/Maxxing.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist
 
 # 开发版（仅本地自测，红色图标）
-dotnet publish src/ClearLens/ClearLens.csproj -c Release -r win-x64 --self-contained true `
+dotnet publish src/Maxxing/Maxxing.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Edition=Dev -o dist-dev
 ```
 
-自测命令（结果写到 `%TEMP%\ClearLens_unittest.json`）：
+自测命令（结果写到 `%TEMP%\Maxxing_unittest.json`）：
 
 ```powershell
 Maxxing-Dev.exe --unittest        # 235 条规则单测
@@ -264,7 +264,7 @@ Maxxing-Dev.exe --occupancy-test  # 只读占用诊断
 
 **v2.6.x** 绿色版判定重做（目录链接展开、更新暂存目录、孤立 exe）；新增占用哨兵与使用时长页；系统提示框改用应用内样式。
 
-**v2.5.x** 品牌从 ClearLens 统一为 Maxxing。
+**v2.5.x** 品牌正式定名为 Maxxing（迈新）。
 
 **v2.4.0** 新增软件推荐、桌面布局、AI 额度。 **v2.3.0** 新增外设电量。 **v2.2.0** 新增解除占用。
 
