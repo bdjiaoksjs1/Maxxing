@@ -1,0 +1,149 @@
+name: publish-v3316-tmp
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-v3316-tmp.yml'
+permissions:
+  contents: write
+concurrency:
+  group: publish-v3316-tmp
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure git
+        shell: pwsh
+        run: |
+          git config user.name "bdjiaoksjs1"
+          git config user.email "123748671+bdjiaoksjs1@users.noreply.github.com"
+          git config core.autocrlf false
+
+      - name: Apply source changes
+        id: apply
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          trap {
+            $msg = ($_ | Out-String) + "`n" + ($_.InvocationInfo | Out-String)
+            [System.IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP 'publish-error.txt'), $msg, [System.Text.UTF8Encoding]::new($false))
+            throw
+          }
+          $zipPath = Join-Path $env:RUNNER_TEMP 'changes.zip'
+          Invoke-WebRequest -Uri 'https://aka.doubaocdn.com/s/9yT9TjV9TZ' -OutFile $zipPath -MaximumRedirection 10 -TimeoutSec 120
+          $expected = '5cef8f3ef1b64e7b54839b637d49bb8158c8eb7131eab102c0a60337441e3762'
+          $actual = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLowerInvariant()
+          Write-Host "Downloaded zip size=$((Get-Item $zipPath).Length) sha256=$actual"
+          if ($actual -ne $expected) { throw "SHA256 mismatch: $actual" }
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+          try {
+            foreach ($entry in $archive.Entries) {
+              if ([string]::IsNullOrEmpty($entry.Name)) { continue }
+              $rel = $entry.FullName -replace '/', [System.IO.Path]::DirectorySeparatorChar
+              $dest = Join-Path (Get-Location).Path $rel
+              $dir = Split-Path -Parent $dest
+              if (!(Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+              [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true)
+            }
+          } finally {
+            $archive.Dispose()
+          }
+
+          if (Test-Path '.release-parts') { Remove-Item -Recurse -Force '.release-parts' }
+          if (Test-Path 'src/Maxxing/delete_probe_renamed.txt') { Remove-Item -Force 'src/Maxxing/delete_probe_renamed.txt' }
+          git add -A
+          git status --short
+          git commit -m "Add AI free-tier comparison and refresh UI"
+          if ($LASTEXITCODE -ne 0) { throw "git commit failed" }
+          git push origin HEAD:main
+          if ($LASTEXITCODE -ne 0) { throw "git push failed" }
+          $newSha = (git rev-parse HEAD).Trim()
+          Write-Host "New main commit: $newSha"
+          "commit_sha=$newSha" >> $env:GITHUB_OUTPUT
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish stable build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          trap {
+            $msg = ($_ | Out-String) + "`n" + ($_.InvocationInfo | Out-String)
+            [System.IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP 'publish-error.txt'), $msg, [System.Text.UTF8Encoding]::new($false))
+            throw
+          }
+          dotnet publish src/Maxxing/Maxxing.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -p:NuGetAudit=false -p:Version=3.3.16 -p:FileVersion=3.3.16.0 -o staging
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
+          $exe = 'staging/Maxxing.exe'
+          if (!(Test-Path $exe)) { throw "staging/Maxxing.exe not found" }
+          $size = (Get-Item $exe).Length
+          Write-Host "Built Maxxing.exe size=$size"
+          if ($size -lt 10000000) { throw "Maxxing.exe too small: $size" }
+          $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToUpperInvariant()
+          $line = $hash + "  Maxxing.exe`r`n"
+          [System.IO.File]::WriteAllBytes((Join-Path (Get-Location).Path 'staging/Maxxing.exe.sha256'), [System.Text.Encoding]::ASCII.GetBytes($line))
+          Write-Host "SHA256 file content: $hash"
+
+      - name: Create GitHub Release v3.3.16
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ steps.apply.outputs.commit_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          trap {
+            $msg = ($_ | Out-String) + "`n" + ($_.InvocationInfo | Out-String)
+            [System.IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP 'publish-error.txt'), $msg, [System.Text.UTF8Encoding]::new($false))
+            throw
+          }
+          $notes = @'
+          # Maxxing v3.3.16
+
+          ## 更新内容
+
+          - 新增「可白嫖度榜」：整理国内 20 家 AI Agent 平台的每日领取、每月基础额度、签到收益、额度有效期与免费模型消耗倍率，支持排序、筛选和展开查看详情
+          - 改进部分鼠标、耳机等设备的电量识别与读取
+          - 统一全局配色、圆角、字号与卡片样式，列表页补充未扫描时的空状态
+          - 增加卡片悬停反馈、详情展开过渡与弹窗动画
+          - 修正待办提示文字遮挡与电量历史窗口一处悬停底色问题
+
+          下载后可用 Maxxing.exe.sha256 校验文件完整性
+          '@
+          $notesPath = Join-Path (Get-Location).Path 'release-notes.md'
+          [System.IO.File]::WriteAllText($notesPath, $notes, [System.Text.UTF8Encoding]::new($false))
+
+          gh release view v3.3.16 --repo ${{ github.repository }} *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload v3.3.16 staging/Maxxing.exe staging/Maxxing.exe.sha256 --repo ${{ github.repository }} --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+          } else {
+            gh release create v3.3.16 staging/Maxxing.exe staging/Maxxing.exe.sha256 --repo ${{ github.repository }} --target $env:TARGET_SHA --title "Maxxing v3.3.16" --notes-file release-notes.md --latest
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+          }
+          gh release view v3.3.16 --repo ${{ github.repository }}
+
+      - name: Record failure info
+        if: failure()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          git reset | Out-Null
+          $errFile = Join-Path $env:RUNNER_TEMP 'publish-error.txt'
+          $content = "Publish workflow failed at " + (Get-Date -Format o) + "`n`n"
+          if (Test-Path $errFile) { $content += (Get-Content -Raw $errFile) } else { $content += "See step exit code in Actions run log." }
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location).Path '.release-error.txt'), $content, [System.Text.UTF8Encoding]::new($false))
+          git add .release-error.txt
+          git commit -m "Record publish error"
+          git pull --rebase origin main
+          git push origin HEAD:main
