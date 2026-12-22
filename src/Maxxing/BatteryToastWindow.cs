@@ -33,7 +33,7 @@ public sealed class BatteryToastWindow : Window
 
         var icon = new Border
         {
-            Width = 38, Height = 38, CornerRadius = new CornerRadius(12),
+            Width = 38, Height = 38, CornerRadius = UiTokens.RadiusMd,
             Background = new SolidColorBrush(Color.FromArgb(48, accent.R, accent.G, accent.B)),
             Child = new TextBlock
             {
@@ -57,7 +57,7 @@ public sealed class BatteryToastWindow : Window
 
         var card = new Border
         {
-            CornerRadius = new CornerRadius(18),
+            CornerRadius = UiTokens.RadiusLg,
             Background = new SolidColorBrush(Color.FromArgb(246, 24, 29, 42)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(52, 255, 255, 255)),
             BorderThickness = new Thickness(1),

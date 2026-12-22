@@ -21,11 +21,11 @@ public sealed class ProviderPickerDialog : Window
     private static readonly SolidColorBrush Blue = new(Color.FromRgb(0x2F, 0x6B, 0xFF));
 
     private readonly UniformGrid _grid = new() { Columns = 4 };
-    private readonly TextBlock _subtitle = new() { FontSize = 12.5, Foreground = TextSub, Margin = new Thickness(0, 5, 0, 0) };
-    private readonly TextBlock _statusLine = new() { Text = "凭据经 Windows 加密后只保存在本机，不会上传或随安装包分发", FontSize = 11.5, Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _subtitle = new() { FontSize = UiTokens.Caption, Foreground = TextSub, Margin = new Thickness(0, 5, 0, 0) };
+    private readonly TextBlock _statusLine = new() { Text = "凭据经 Windows 加密后只保存在本机，不会上传或随安装包分发", FontSize = UiTokens.Micro, Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center };
     private readonly Func<string, ProviderConfigAction, Task<string?>>? _changed;
     private readonly TextBox _searchBox = new();
-    private readonly TextBlock _emptyText = new() { Text = "没有符合条件的平台，换个关键词或切回「全部」试试。", FontSize = 13, Foreground = TextMuted, Margin = new Thickness(4, 18, 0, 0), Visibility = Visibility.Collapsed };
+    private readonly TextBlock _emptyText = new() { Text = "没有符合条件的平台，换个关键词或切回「全部」试试。", FontSize = UiTokens.Caption, Foreground = TextMuted, Margin = new Thickness(4, 18, 0, 0), Visibility = Visibility.Collapsed };
     private string _filter = "all";
     private readonly List<(string Key, string Label, Button Btn)> _filterButtons = new();
     private List<ProviderQuota> _quotas;
@@ -52,7 +52,7 @@ public sealed class ProviderPickerDialog : Window
 
         var shell = new Border
         {
-            CornerRadius = new CornerRadius(22),
+            CornerRadius = UiTokens.RadiusXl,
             Background = new SolidColorBrush(Color.FromArgb(0xFC, 0xFB, 0xFD, 0xFF)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0x2F, 0x6B, 0xFF)),
             BorderThickness = new Thickness(1),
@@ -84,12 +84,12 @@ public sealed class ProviderPickerDialog : Window
 
         var iconBox = new Border
         {
-            Width = 42, Height = 42, CornerRadius = new CornerRadius(13),
-            Background = new SolidColorBrush(Color.FromRgb(0xEE, 0xF3, 0xFF)),
+            Width = 42, Height = 42, CornerRadius = UiTokens.RadiusMd,
+            Background = UiTokens.Rgb(0xEE, 0xF3, 0xFF),
             VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock
             {
-                Text = "\uE710", FontFamily = IconFont, FontSize = 18, Foreground = Blue,
+                Text = "\uE710", FontFamily = IconFont, FontSize = UiTokens.Title, Foreground = Blue,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             },
         };
@@ -99,7 +99,7 @@ public sealed class ProviderPickerDialog : Window
         var titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 10, 0) };
         titleStack.Children.Add(new TextBlock
         {
-            Text = "配置更多平台", FontSize = 19, FontWeight = FontWeights.SemiBold, Foreground = TextMain,
+            Text = "配置更多平台", FontSize = UiTokens.Title, FontWeight = FontWeights.SemiBold, Foreground = TextMain,
         });
         titleStack.Children.Add(_subtitle);
         Grid.SetColumn(titleStack, 1);
@@ -107,8 +107,8 @@ public sealed class ProviderPickerDialog : Window
 
         var btnClose = new Button
         {
-            Content = "\uE711", FontFamily = IconFont, FontSize = 12, Width = 30, Height = 30,
-            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = new SolidColorBrush(Color.FromRgb(0x6F, 0x7E, 0x99)),
+            Content = "\uE711", FontFamily = IconFont, FontSize = UiTokens.Caption, Width = 30, Height = 30,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = UiTokens.Rgb(0x6F, 0x7E, 0x99),
             Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Top, ToolTip = "关闭",
         };
         btnClose.Click += (_, _) => Close();
@@ -122,7 +122,7 @@ public sealed class ProviderPickerDialog : Window
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var searchWrap = new Grid { Height = 36 };
-        _searchBox.FontSize = 13;
+        _searchBox.FontSize = UiTokens.Caption;
         _searchBox.Padding = new Thickness(30, 7, 10, 7);
         _searchBox.Background = Brushes.White;
         _searchBox.Foreground = TextMain;
@@ -132,12 +132,12 @@ public sealed class ProviderPickerDialog : Window
         _searchBox.TextChanged += (_, _) => RenderCards();
         var searchIcon = new TextBlock
         {
-            Text = "\uE721", FontFamily = IconFont, FontSize = 12, Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center,
+            Text = "\uE721", FontFamily = IconFont, FontSize = UiTokens.Caption, Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(10, 0, 0, 0), IsHitTestVisible = false,
         };
         var searchHint = new TextBlock
         {
-            Text = "搜索平台名称 / ID", FontSize = 13, Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center,
+            Text = "搜索平台名称 / ID", FontSize = UiTokens.Caption, Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(32, 0, 0, 0), IsHitTestVisible = false,
         };
         searchWrap.Children.Add(_searchBox);
@@ -152,7 +152,7 @@ public sealed class ProviderPickerDialog : Window
             string k = key;
             var b = new Button
             {
-                Content = label, FontSize = 12.5, Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(6, 0, 0, 0),
+                Content = label, FontSize = UiTokens.Caption, Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(6, 0, 0, 0),
                 BorderThickness = new Thickness(1), Cursor = Cursors.Hand,
             };
             b.Click += (_, _) => { _filter = k; RenderCards(); };
@@ -186,7 +186,7 @@ public sealed class ProviderPickerDialog : Window
         footer.Children.Add(_statusLine);
         var hint = new TextBlock
         {
-            Text = "Esc 关闭", FontSize = 11.5, Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center,
+            Text = "Esc 关闭", FontSize = UiTokens.Micro, Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center,
         };
         Grid.SetColumn(hint, 1);
         footer.Children.Add(hint);
@@ -201,6 +201,7 @@ public sealed class ProviderPickerDialog : Window
             BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
             slide.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(180)));
         };
+        Motion.AttachCloseFade(this);
     }
 
     public void UpdateQuotas(IEnumerable<ProviderQuota> quotas)
@@ -209,8 +210,7 @@ public sealed class ProviderPickerDialog : Window
         RenderCards();
     }
 
-    private static SolidColorBrush Brush(string hex) =>
-        new((Color)ColorConverter.ConvertFromString(hex)!);
+    private static SolidColorBrush Brush(string hex) => UiTokens.Hex(hex);
 
     private static bool IsConfigured(ProviderQuota q) => q.IsLive || q.State == QuotaState.Error || AiQuotaConfig.IsConfigured(q.Id);
 
@@ -281,7 +281,7 @@ public sealed class ProviderPickerDialog : Window
             string qid = q.Id;
             var card = new Border
             {
-                Height = 62, Margin = new Thickness(0, 0, 10, 10), CornerRadius = new CornerRadius(13),
+                Height = 62, Margin = new Thickness(0, 0, 10, 10), CornerRadius = UiTokens.RadiusMd,
                 Background = Brushes.White, BorderBrush = Brush("#E3EAF6"), BorderThickness = new Thickness(1),
                 Padding = new Thickness(10, 7, 10, 7), Cursor = Cursors.Hand,
             };
@@ -302,14 +302,14 @@ public sealed class ProviderPickerDialog : Window
             var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0) };
             info.Children.Add(new TextBlock
             {
-                Text = q.Name, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = TextMain,
+                Text = q.Name, FontSize = UiTokens.Caption, FontWeight = FontWeights.SemiBold, Foreground = TextMain,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             });
             bool configured = IsConfigured(q);
             string status = UnifiedStatus(q);
             info.Children.Add(new TextBlock
             {
-                Text = status, FontSize = 11.5, Margin = new Thickness(0, 2, 0, 0),
+                Text = status, FontSize = UiTokens.Micro, Margin = new Thickness(0, 2, 0, 0),
                 Foreground = q.IsStaleCache ? Brush("#B86E00") : (q.IsLive ? Green : (q.State == QuotaState.Error ? Brush("#C93B48") : (configured ? Blue : TextMuted))),
                 TextTrimming = TextTrimming.CharacterEllipsis,
             });
@@ -318,7 +318,7 @@ public sealed class ProviderPickerDialog : Window
 
             var gear = new TextBlock
             {
-                Text = "\uE713", FontFamily = IconFont, FontSize = 11, Foreground = Brush("#9AA7BC"),
+                Text = "\uE713", FontFamily = IconFont, FontSize = UiTokens.Micro, Foreground = Brush("#9AA7BC"),
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0),
             };
             Grid.SetColumn(gear, 2);
@@ -329,7 +329,7 @@ public sealed class ProviderPickerDialog : Window
             card.ToolTip = new ToolTip
             {
                 Style = Application.Current?.TryFindResource("CapsuleToolTip") as Style,
-                Content = new TextBlock { Text = tip, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, LineHeight = 19 },
+                Content = new TextBlock { Text = tip, FontSize = UiTokens.Caption, TextWrapping = TextWrapping.Wrap, LineHeight = 19 },
             };
             _grid.Children.Add(card);
         }

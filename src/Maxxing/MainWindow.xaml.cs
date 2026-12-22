@@ -517,6 +517,7 @@ public partial class MainWindow : Window
         SyncCloseActionRadios();
         UpdateDeepOffHints();
         TxtDataDir.Text = Storage.DataDir;
+        InitInteractionLayer();
         InitTodoPage();
         InitAdminState();
         LoadHistory();
@@ -550,6 +551,7 @@ public partial class MainWindow : Window
         _guardTimer.Start();
         RestoreLastPage();
         ApplyResponsiveLayout(force: true);
+        ShowNotScannedEmptyStates();
         if (Storage.IsDevEdition)
         {
             // 开发版：界面与正常版一致，只在左下角多一个重置按钮；启动时不自动检测软件更新，由用户手动点「重新扫描」。
@@ -628,7 +630,7 @@ public partial class MainWindow : Window
             // 1. 侧边栏：窄屏收成 68px 图标栏
             SidebarColumn.Width = new GridLength(compact ? 68 : 286);
             SidebarBorder.Margin = compact ? new Thickness(10, 10, 0, 10) : new Thickness(14, 14, 0, 14);
-            SidebarBorder.CornerRadius = new CornerRadius(compact ? 20 : 24);
+            SidebarBorder.CornerRadius = compact ? UiTokens.RadiusLg : UiTokens.RadiusXl;
             SidebarBrandPanel.Margin = compact ? new Thickness(0, 12, 0, 6) : new Thickness(20, 16, 16, 6);
             SidebarBrandPanel.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
             SidebarBrandText.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
@@ -975,6 +977,19 @@ public partial class MainWindow : Window
         if (e.Handled) { base.OnPreviewKeyDown(e); return; }
         bool busyOverlay = (UpdateOverlay?.Visibility == Visibility.Visible) || (ReleaseOverlay?.Visibility == Visibility.Visible);
 
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.K)
+        {
+            e.Handled = true;
+            ToggleCommandPalette();
+            return;
+        }
+        if (_paletteOpen)
+        {
+            if (HandleCommandPaletteKey(e.Key)) { e.Handled = true; return; }
+            base.OnPreviewKeyDown(e);
+            return;
+        }
+
         if (TodoDetailOverlay?.Visibility == Visibility.Visible && e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
             e.Handled = true;
@@ -1086,6 +1101,7 @@ public partial class MainWindow : Window
         if (key == Key.F1) return "shortcuts";
         if (ctrl && key == Key.F) return "search";
         if (key == Key.F5 || (ctrl && key == Key.R)) return "rescan";
+        if (ctrl && !alt && key == Key.K) return "command";
         if (!ctrl || alt) return null;
         return key switch
         {
@@ -1135,6 +1151,7 @@ public partial class MainWindow : Window
             "F5 / Ctrl+R　重新扫描本机软件\n" +
             "Ctrl+1~9　依次直达：总览、可更新、待确认、已拦截误报、更新记录、绿色版、软件推荐、外设电量、解除占用\n" +
             "Ctrl+0　打开设置\n" +
+            "Ctrl+K　打开快速跳转：输入页面或操作名称，↑↓ 选择、Enter 执行\n" +
             "Ctrl+T　打开待办记事并聚焦输入框\n" +
             "Enter　添加待办（在快速输入框里按 Shift+Enter 展开备注）\n" +
             "Ctrl+Enter　保存待办编辑；在待办备注框里快速添加\n" +
@@ -1267,8 +1284,9 @@ public partial class MainWindow : Window
         StartRingSpin(ScanRingRotate);
         TxtScanStage.Text = "正在准备更新清单…";
         TxtScanDetail.Text = "";
+        ScanBar.BeginAnimation(ProgressBar.ValueProperty, null);
         ScanBar.Value = 4;
-
+        bool scanSucceeded = false;
         try
         {
             var swScan = System.Diagnostics.Stopwatch.StartNew();
@@ -1277,6 +1295,7 @@ public partial class MainWindow : Window
             AppLog.Info($"扫描完成（{swScan.Elapsed.TotalSeconds:0.0}s）：已安装 {outcome.InstalledCount} 项 / 关联 winget {outcome.WingetMatchedCount} 项；可更新 {outcome.VerifiedCount}、待确认 {outcome.UncertainCount}、已拦截 {outcome.InterceptedCount}、绿色版 {outcome.PortableCount}；winget {outcome.WingetVersion}；深核对={outcome.DeepCheck}；提示 {outcome.Notices.Count} 条。");
             foreach (var n in outcome.Notices) AppLog.Warn("扫描提示：" + n);
             ApplyOutcome(outcome);
+            scanSucceeded = true;
             if (notifyCompletion)
                 ShowSnack($"扫描完成：可更新 {outcome.VerifiedCount} 项，待确认 {outcome.UncertainCount} 项，绿色版 {outcome.PortableCount} 项");
         }
@@ -1305,6 +1324,8 @@ public partial class MainWindow : Window
             ScanOverlay.Visibility = Visibility.Collapsed;
             UpdateSelectionUi();
         }
+        if (scanSucceeded)
+            Dispatcher.BeginInvoke(new Action(PlayOverviewScanCelebration), DispatcherPriority.Loaded);
     }
 
     private void BtnScanCancel_Click(object sender, RoutedEventArgs e) => RequestScanCancel();
@@ -1342,7 +1363,7 @@ public partial class MainWindow : Window
         else if (p.Stage.Contains("溯源") || p.Stage.Contains("注册表")) v = 86;
         else if (p.Stage.Contains("绿色版") || p.Stage.Contains("便携") || p.Stage.Contains("快捷方式") || p.Stage.Contains("运行中")) v = 95;
         else v = 5;
-        if (v > ScanBar.Value) ScanBar.Value = Math.Min(v, 99);
+        if (v > ScanBar.Value) Motion.Tween(ScanBar, ProgressBar.ValueProperty, Math.Min(v, 99), Motion.Base);
     }
 
     private void ApplyScanFailure(string message)
@@ -1395,13 +1416,17 @@ public partial class MainWindow : Window
         int interceptedCount = intercepted.Count;
         int pcount = _portablesAll.Count;
         string v = verifiedCount.ToString();
-        TxtStatVerified.Text = v;
-        TxtStatUncertain.Text = uncertainCount.ToString();
-        TxtStatIntercepted.Text = interceptedCount.ToString();
-        TxtStatPortable.Text = pcount.ToString();
-        TxtStatInstalled.Text = outcome.InstalledCount.ToString();
+        UpdateOverviewStatsAnimated(verifiedCount, uncertainCount, interceptedCount, pcount, outcome.InstalledCount);
+        if (!_interactionReady)
+        {
+            TxtStatVerified.Text = v;
+            TxtStatUncertain.Text = uncertainCount.ToString();
+            TxtStatIntercepted.Text = interceptedCount.ToString();
+            TxtStatPortable.Text = pcount.ToString();
+            TxtStatInstalled.Text = outcome.InstalledCount.ToString();
+            TxtHeroNumber.Text = v;
+        }
         TxtStatInstalledSub.Text = $"项已安装（其中 {outcome.WingetMatchedCount} 项可由 winget 管理）";
-        TxtHeroNumber.Text = v;
 
         NavVerifiedCount.Text = v;
         NavUncertainCount.Text = uncertainCount.ToString();
@@ -1428,6 +1453,10 @@ public partial class MainWindow : Window
         EmptyUncertain.Visibility = uncertain.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyIntercepted.Visibility = intercepted.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyGreen.Visibility = _portablesAll.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _hasScanResult = true;
+        SetEmptyState(TxtEmptyUncertainIcon, TxtEmptyUncertainTitle, TxtEmptyUncertainSub, "\uE73E", "#0E8F63", "没有无法判断的条目", "本次扫描里所有条目都能明确判定。");
+        SetEmptyState(TxtEmptyInterceptedIcon, TxtEmptyInterceptedTitle, TxtEmptyInterceptedSub, "\uE733", "#2F6BFF", "本次扫描没有发现误报", "当前没有可更新的软件。");
+        SetEmptyState(TxtEmptyGreenIcon, TxtEmptyGreenTitle, TxtEmptyGreenSub, "\uE7B8", "#0A8C99", "没有发现绿色版软件", "本机没有找到位于独立目录、且没有安装记录的便携软件。");
 
         _syncingCheckAll = true;
         CheckAll.IsChecked = false;
@@ -1518,6 +1547,32 @@ public partial class MainWindow : Window
         return string.Join("、", distinct.Take(4)) + $" 等 {distinct.Count} 项";
     }
 
+    // ==================== 未扫描时的空状态 ====================
+    private bool _hasScanResult;
+
+    private void SetEmptyState(TextBlock? icon, TextBlock? title, TextBlock? sub, string glyph, string iconHex, string titleText, string subText)
+    {
+        if (icon != null) { icon.Text = glyph; icon.Foreground = Brush(iconHex); }
+        if (title != null) title.Text = titleText;
+        if (sub != null) sub.Text = subText;
+    }
+
+    /// <summary>首次扫描前，四个列表页显示「尚未扫描」空态，避免整页空白。</summary>
+    private void ShowNotScannedEmptyStates()
+    {
+        if (_hasScanResult) return;
+        SetEmptyState(TxtEmptyVerifiedIcon, TxtEmptyVerifiedTitle, TxtEmptyVerifiedSub, "\uE72C", "#66758C", "还没有扫描", "点击左侧「重新扫描」或按 F5 开始检测本机软件更新。");
+        SetEmptyState(TxtEmptyUncertainIcon, TxtEmptyUncertainTitle, TxtEmptyUncertainSub, "\uE72C", "#66758C", "还没有扫描", "扫描完成后，版本号无法可靠比较的条目会出现在这里。");
+        SetEmptyState(TxtEmptyInterceptedIcon, TxtEmptyInterceptedTitle, TxtEmptyInterceptedSub, "\uE72C", "#66758C", "还没有扫描", "扫描完成后，被判为误报的条目会出现在这里。");
+        SetEmptyState(TxtEmptyGreenIcon, TxtEmptyGreenTitle, TxtEmptyGreenSub, "\uE72C", "#66758C", "还没有扫描", "扫描完成后，位于独立目录的便携软件会出现在这里。");
+        EmptyVerified.Visibility = Visibility.Visible;
+        EmptyUncertain.Visibility = Visibility.Visible;
+        EmptyIntercepted.Visibility = Visibility.Visible;
+        EmptyGreen.Visibility = Visibility.Visible;
+        if (BtnEmptyClearSearch != null) BtnEmptyClearSearch.Visibility = Visibility.Collapsed;
+        if (BtnEmptyRescan != null) BtnEmptyRescan.Visibility = Visibility.Visible;
+    }
+
     // ==================== 可更新列表交互 ====================
     private void UpdateVerifiedEmptyState()
     {
@@ -1530,15 +1585,17 @@ public partial class MainWindow : Window
         {
             bool noUpdates = _verifiedAll.Count == 0;
             EmptyVerified.Visibility = Visibility.Visible;
-            if (noUpdates)
+            if (!_hasScanResult)
             {
-                TxtEmptyVerifiedTitle.Text = "全部已是最新";
-                TxtEmptyVerifiedSub.Text = "本次扫描没有可更新的软件。";
+                SetEmptyState(TxtEmptyVerifiedIcon, TxtEmptyVerifiedTitle, TxtEmptyVerifiedSub, "\uE72C", "#66758C", "还没有扫描", "点击左侧「重新扫描」或按 F5 开始检测本机软件更新。");
+            }
+            else if (noUpdates)
+            {
+                SetEmptyState(TxtEmptyVerifiedIcon, TxtEmptyVerifiedTitle, TxtEmptyVerifiedSub, "\uE930", "#0E8F63", "全部已是最新", "本次扫描没有可更新的软件。");
             }
             else
             {
-                TxtEmptyVerifiedTitle.Text = "没有匹配的软件";
-                TxtEmptyVerifiedSub.Text = $"没有找到与“{SearchBox.Text.Trim()}”匹配的可更新软件。";
+                SetEmptyState(TxtEmptyVerifiedIcon, TxtEmptyVerifiedTitle, TxtEmptyVerifiedSub, "\uE721", "#66758C", "没有匹配的软件", $"没有找到与“{SearchBox.Text.Trim()}”匹配的可更新软件。");
             }
             if (BtnEmptyClearSearch != null)
                 BtnEmptyClearSearch.Visibility = !noUpdates && filtered ? Visibility.Visible : Visibility.Collapsed;
@@ -1810,7 +1867,14 @@ public partial class MainWindow : Window
         }
     }
 
-    private static SolidColorBrush Brush(string hex) => (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+    private static SolidColorBrush Brush(string hex) => UiTokens.Brush(hex) ?? (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+
+    /// <summary>让代码后置创建的面板跟随「毛玻璃浓度」滑块：背景与描边改用资源引用，滑块变化时实时刷新。</summary>
+    private static void Glass(Border element, string? backgroundKey, string? borderKey)
+    {
+        if (backgroundKey != null) element.SetResourceReference(Border.BackgroundProperty, backgroundKey);
+        if (borderKey != null) element.SetResourceReference(Border.BorderBrushProperty, borderKey);
+    }
 
     private async Task RunUpdatesAsync(List<UpdateItem> items)
     {
@@ -2385,7 +2449,7 @@ public partial class MainWindow : Window
                 Tag = path,
                 ToolTip = path,
                 Padding = new Thickness(12, 6, 12, 6),
-                FontSize = 13,
+                FontSize = UiTokens.Caption,
                 Margin = new Thickness(0, 3, 6, 3)
             };
             btn.Click += ReleaseQuickChip_Click;
@@ -2397,7 +2461,7 @@ public partial class MainWindow : Window
             ReleaseQuickChips.Children.Add(new TextBlock
             {
                 Text = "扫描完成后，可直接点选可更新软件",
-                FontSize = 13,
+                FontSize = UiTokens.Caption,
                 Foreground = Brush("#8A97B0"),
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 3, 0, 3)
@@ -2978,7 +3042,7 @@ public partial class MainWindow : Window
             {
                 Content = v <= 0 ? "关闭低电提醒" : $"低于 {v}% 提醒",
                 HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(14, 8, 24, 8),
-                FontSize = 13.5, Cursor = Cursors.Hand, BorderThickness = new Thickness(0),
+                FontSize = UiTokens.Body, Cursor = Cursors.Hand, BorderThickness = new Thickness(0),
                 Background = on ? new SolidColorBrush(Color.FromRgb(232, 240, 255)) : Brushes.Transparent,
                 Foreground = on ? new SolidColorBrush(Color.FromRgb(30, 82, 214)) : new SolidColorBrush(Color.FromRgb(51, 65, 94)),
                 FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal,
@@ -2997,7 +3061,7 @@ public partial class MainWindow : Window
             AllowsTransparency = true, VerticalOffset = 6,
             Child = new Border
             {
-                Background = Brushes.White, CornerRadius = new CornerRadius(14), Padding = new Thickness(6),
+                Background = Brushes.White, CornerRadius = UiTokens.RadiusMd, Padding = new Thickness(6),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(30, 30, 50, 90)), BorderThickness = new Thickness(1),
                 Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 2, Opacity = 0.18, Color = Color.FromRgb(20, 30, 60) },
                 Child = panel,
@@ -3069,11 +3133,11 @@ public partial class MainWindow : Window
     private static Border Pill(string text, string bg, string fg, Thickness? margin = null) => new()
     {
         Background = Brush(bg),
-        CornerRadius = new CornerRadius(10),
+        CornerRadius = UiTokens.RadiusMd,
         Padding = new Thickness(9, 3, 9, 3),
         Margin = margin ?? new Thickness(0),
         VerticalAlignment = VerticalAlignment.Center,
-        Child = new TextBlock { Text = text, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = Brush(fg) }
+        Child = new TextBlock { Text = text, FontSize = UiTokens.Caption, FontWeight = FontWeights.SemiBold, Foreground = Brush(fg) }
     };
 
     private Border BuildBatteryCard(PeripheralDevice d, int threshold)
@@ -3097,12 +3161,12 @@ public partial class MainWindow : Window
 
         var iconTile = new Border
         {
-            Width = 54, Height = 54, CornerRadius = new CornerRadius(17),
+            Width = 54, Height = 54, CornerRadius = UiTokens.RadiusLg,
             Background = new SolidColorBrush(low ? Color.FromRgb(253, 232, 234) : Color.FromRgb(232, 240, 255)),
             VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock
             {
-                Text = "\uE83F", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 23,
+                Text = "\uE83F", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = UiTokens.MetricS,
                 Foreground = accentBrush, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
             }
         };
@@ -3111,7 +3175,7 @@ public partial class MainWindow : Window
 
         var mid = new StackPanel { Margin = new Thickness(14, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
         var heading = new StackPanel { Orientation = Orientation.Horizontal };
-        heading.Children.Add(new TextBlock { Text = d.Name, FontSize = 19, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        heading.Children.Add(new TextBlock { Text = d.Name, FontSize = UiTokens.Title, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         heading.Children.Add(Pill(d.KindLabel, "#E8F0FF", "#1E52D6", new Thickness(10, 0, 0, 0)));
         if (d.Low || low) heading.Children.Add(Pill("电量偏低", "#FDE8EA", "#C93B48", new Thickness(8, 0, 0, 0)));
         if (d.Charging) heading.Children.Add(Pill("充电中", "#E2F6EE", "#0E8F63", new Thickness(8, 0, 0, 0)));
@@ -3121,13 +3185,13 @@ public partial class MainWindow : Window
         mid.Children.Add(new TextBlock
         {
             Text = d.StatusLine.Length > 0 ? d.StatusLine : "连接方式未知",
-            FontSize = 13.5, Foreground = Brush("#5F6E8C"), Margin = new Thickness(0, 5, 0, 0)
+            FontSize = UiTokens.Body, Foreground = Brush("#5F6E8C"), Margin = new Thickness(0, 5, 0, 0)
         });
         if (d.ReadingTimeText.Length > 0)
         {
             mid.Children.Add(new TextBlock
             {
-                Text = d.ReadingTimeText, FontSize = 12.5,
+                Text = d.ReadingTimeText, FontSize = UiTokens.Caption,
                 Foreground = d.IsCachedReading ? Brush("#B86E00") : Brush("#7F8CA6"),
                 Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap,
             });
@@ -3136,7 +3200,7 @@ public partial class MainWindow : Window
         {
             mid.Children.Add(new TextBlock
             {
-                Text = d.FreshnessText, FontSize = 12.5,
+                Text = d.FreshnessText, FontSize = UiTokens.Caption,
                 Foreground = d.StaleReading ? Brush("#C93B48") : Brush("#B86E00"),
                 Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap,
             });
@@ -3147,7 +3211,7 @@ public partial class MainWindow : Window
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         right.Children.Add(new TextBlock
         {
-            Text = d.PercentText, FontSize = 40, FontWeight = FontWeights.Bold,
+            Text = d.PercentText, FontSize = UiTokens.MetricM, FontWeight = FontWeights.Bold,
             Foreground = accentBrush, VerticalAlignment = VerticalAlignment.Center
         });
         Grid.SetColumn(right, 2);
@@ -3158,13 +3222,13 @@ public partial class MainWindow : Window
         int pct = disconnected ? 0 : d.SafePercent;
         var track = new Border
         {
-            Height = 10, CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(Color.FromRgb(223, 230, 242)),
+            Height = 10, CornerRadius = UiTokens.RadiusSm, Background = new SolidColorBrush(Color.FromRgb(223, 230, 242)),
             Margin = new Thickness(0, 14, 0, 0), ClipToBounds = true
         };
         var barGrid = new Grid();
         barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(pct == 0 ? 0.01 : pct, GridUnitType.Star) });
         barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.01, 100 - pct), GridUnitType.Star) });
-        var fill = new Border { CornerRadius = new CornerRadius(5), Background = accentBrush };
+        var fill = new Border { CornerRadius = UiTokens.RadiusSm, Background = accentBrush };
         Grid.SetColumn(fill, 0);
         barGrid.Children.Add(fill);
         track.Child = barGrid;
@@ -3188,7 +3252,7 @@ public partial class MainWindow : Window
         {
             root.Children.Add(new TextBlock
             {
-                Text = d.LastChargeText + " · 记录来自本机充电历史", FontSize = 12.5,
+                Text = d.LastChargeText + " · 记录来自本机充电历史", FontSize = UiTokens.Caption,
                 Foreground = Brush("#7F8CA6"), Margin = new Thickness(2, 8, 0, 0)
             });
         }
@@ -3214,7 +3278,7 @@ public partial class MainWindow : Window
             GuardPathPanel.Children.Add(new TextBlock
             {
                 Text = "还没有守护路径。添加一个常被占用的安装目录后，Maxxing 会在后台检查。",
-                FontSize = 13, Foreground = Brush("#8A97AD"), Margin = new Thickness(0, 2, 0, 0)
+                FontSize = UiTokens.Caption, Foreground = Brush("#8A97AD"), Margin = new Thickness(0, 2, 0, 0)
             });
             return;
         }
@@ -3222,19 +3286,19 @@ public partial class MainWindow : Window
         {
             var chip = new Border
             {
-                CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Color.FromRgb(238, 241, 246)),
+                CornerRadius = UiTokens.RadiusMd, Background = new SolidColorBrush(Color.FromRgb(238, 241, 246)),
                 Padding = new Thickness(10, 5, 6, 5), Margin = new Thickness(0, 0, 8, 8)
             };
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             row.Children.Add(new TextBlock
             {
                 Text = System.IO.Path.GetFileName(path.TrimEnd('\\', '/')) is { Length: > 0 } n ? n : path,
-                FontSize = 12.5, Foreground = Brush("#4E5D7A"), VerticalAlignment = VerticalAlignment.Center,
+                FontSize = UiTokens.Caption, Foreground = Brush("#4E5D7A"), VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = path, MaxWidth = 220, TextTrimming = TextTrimming.CharacterEllipsis
             });
             var del = new Button
             {
-                Content = "×", FontSize = 14, Width = 20, Height = 20, Margin = new Thickness(6, 0, 0, 0),
+                Content = "×", FontSize = UiTokens.Body, Width = 20, Height = 20, Margin = new Thickness(6, 0, 0, 0),
                 Background = Brushes.Transparent, BorderThickness = new Thickness(0),
                 Foreground = Brush("#8A97AD"), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "移除"
             };
@@ -3349,6 +3413,7 @@ public partial class MainWindow : Window
 
     private void TimeRange_Checked(object sender, RoutedEventArgs e)
     {
+        UpdateTimeRangePill(animate: _interactionReady && IsLoaded);
         if (PageTimeUse == null || !IsLoaded) return;
         ApplyTimeRange();
         RefreshTimeUsePage();
@@ -3404,7 +3469,7 @@ public partial class MainWindow : Window
             TimeRankPanel.Children.Add(new Border
             {
                 Style = (Style)FindResource("GlassCard"), Padding = new Thickness(20, 22, 20, 22),
-                Child = new TextBlock { Text = "还没攒到数据。保持 Maxxing 在后台运行，一会儿这里就有内容了。", FontSize = 14, Foreground = Brush("#7F8CA6") }
+                Child = new TextBlock { Text = "还没攒到数据。保持 Maxxing 在后台运行，一会儿这里就有内容了。", FontSize = UiTokens.Body, Foreground = Brush("#7F8CA6") }
             });
         }
         else
@@ -3421,8 +3486,9 @@ public partial class MainWindow : Window
         TimeHeatPanel.Children.Clear();
         var heat = all.Take(30).ToList();
         double heatMax = heat.Count > 0 ? Math.Max(1, heat[0].Seconds) : 1;
-        foreach (var a in heat) TimeHeatPanel.Children.Add(TimeHeatTile(a, heatMax));
-        if (heat.Count == 0) TimeHeatPanel.Children.Add(new TextBlock { Text = "暂无数据", FontSize = 13.5, Foreground = Brush("#8A97AD") });
+        double heatWidth = HeatTileWidth(heat);
+        foreach (var a in heat) TimeHeatPanel.Children.Add(TimeHeatTile(a, heatMax, heatWidth));
+        if (heat.Count == 0) TimeHeatPanel.Children.Add(new TextBlock { Text = "暂无数据", FontSize = UiTokens.Body, Foreground = Brush("#8A97AD") });
 
         // 每小时活跃（只看今天）
         TimeHourPanel.Children.Clear();
@@ -3438,7 +3504,7 @@ public partial class MainWindow : Window
             double h = Math.Max(2, hours[i] / hourMax * 96);
             var bar = new Border
             {
-                Width = 14, Height = h, CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Bottom,
+                Width = 14, Height = h, CornerRadius = UiTokens.RadiusSm, VerticalAlignment = VerticalAlignment.Bottom,
                 Background = new SolidColorBrush(hours[i] <= 0 ? Color.FromRgb(232, 236, 244) : Color.FromRgb(47, 107, 255)),
                 ToolTip = $"{i:00}:00 — {i + 1:00}:00 · {UsageTimeService.FormatDuration(hours[i])}"
             };
@@ -3448,7 +3514,7 @@ public partial class MainWindow : Window
             col.Children.Add(holder);
             var lbl = new TextBlock
             {
-                Text = i % 3 == 0 ? $"{i}" : "", FontSize = 11, Foreground = Brush("#8A97AD"),
+                Text = i % 3 == 0 ? $"{i}" : "", FontSize = UiTokens.Micro, Foreground = Brush("#8A97AD"),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom
             };
             Grid.SetRow(lbl, 1);
@@ -3460,28 +3526,28 @@ public partial class MainWindow : Window
         TimeHourPanel.Children.Add(new TextBlock
         {
             Text = $"今天累计 {UsageTimeService.FormatDuration(hours.Sum())}，柱子按小时累计。",
-            FontSize = 12.5, Foreground = Brush("#8A97AD"), Margin = new Thickness(0, 8, 0, 0)
+            FontSize = UiTokens.Caption, Foreground = Brush("#8A97AD"), Margin = new Thickness(0, 8, 0, 0)
         });
 
         // 分类
         TimeCategoryPanel.Children.Clear();
         if (categories.Count == 0)
-            TimeCategoryPanel.Children.Add(new TextBlock { Text = "暂无数据", FontSize = 13.5, Foreground = Brush("#8A97AD") });
+            TimeCategoryPanel.Children.Add(new TextBlock { Text = "暂无数据", FontSize = UiTokens.Body, Foreground = Brush("#8A97AD") });
         foreach (var (name, seconds) in categories.Take(7))
         {
             var row = new Grid { Margin = new Thickness(0, 0, 0, 10) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(74) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
-            var label = new TextBlock { Text = name, FontSize = 13.5, Foreground = Brush("#4E5D7A"), VerticalAlignment = VerticalAlignment.Center };
+            var label = new TextBlock { Text = name, FontSize = UiTokens.Body, Foreground = Brush("#4E5D7A"), VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(label, 0);
             row.Children.Add(label);
-            var track = new Border { Height = 10, CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(Color.FromRgb(232, 236, 244)), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+            var track = new Border { Height = 10, CornerRadius = UiTokens.RadiusSm, Background = new SolidColorBrush(Color.FromRgb(232, 236, 244)), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
             var barGrid = new Grid();
             double ratio = total <= 0 ? 0 : seconds / total;
             barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.01, ratio), GridUnitType.Star) });
             barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.01, 1 - ratio), GridUnitType.Star) });
-            var fill = new Border { CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(CategoryColor(name)) };
+            var fill = new Border { CornerRadius = UiTokens.RadiusSm, Background = new SolidColorBrush(CategoryColor(name)) };
             Grid.SetColumn(fill, 0);
             barGrid.Children.Add(fill);
             track.Child = barGrid;
@@ -3489,7 +3555,7 @@ public partial class MainWindow : Window
             row.Children.Add(track);
             var val = new TextBlock
             {
-                Text = $"{UsageTimeService.FormatDuration(seconds)} · {ratio * 100:0}%", FontSize = 12.5,
+                Text = $"{UsageTimeService.FormatDuration(seconds)} · {ratio * 100:0}%", FontSize = UiTokens.Caption,
                 Foreground = Brush("#5F6E8C"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
             };
             Grid.SetColumn(val, 2);
@@ -3502,9 +3568,9 @@ public partial class MainWindow : Window
     {
         var card = new Border { Style = (Style)FindResource("StatCard"), Margin = new Thickness(0, 0, 12, 0), Padding = new Thickness(18, 16, 18, 14) };
         var sp = new StackPanel();
-        sp.Children.Add(new TextBlock { Text = title, FontSize = 12.5, Foreground = Brush("#7F8CA6") });
-        sp.Children.Add(new TextBlock { Text = value, FontSize = 24, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
-        sp.Children.Add(new TextBlock { Text = hint, FontSize = 11.5, Foreground = Brush("#8A97AD"), Margin = new Thickness(0, 4, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+        sp.Children.Add(new TextBlock { Text = title, FontSize = UiTokens.Caption, Foreground = Brush("#7F8CA6") });
+        sp.Children.Add(new TextBlock { Text = value, FontSize = UiTokens.MetricS, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+        sp.Children.Add(new TextBlock { Text = hint, FontSize = UiTokens.Micro, Foreground = Brush("#8A97AD"), Margin = new Thickness(0, 4, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
         card.Child = sp;
         return card;
     }
@@ -3517,7 +3583,7 @@ public partial class MainWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) });
 
-        var rank = new TextBlock { Text = index.ToString(), FontSize = 12.5, Foreground = Brush("#9AA6BA"), VerticalAlignment = VerticalAlignment.Center };
+        var rank = new TextBlock { Text = index.ToString(), FontSize = UiTokens.Caption, Foreground = Brush("#9AA6BA"), VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(rank, 0);
         grid.Children.Add(rank);
 
@@ -3526,7 +3592,7 @@ public partial class MainWindow : Window
         RenderOptions.SetBitmapScalingMode(iconImage, BitmapScalingMode.HighQuality);
         var tile = new Border
         {
-            Width = 32, Height = 32, CornerRadius = new CornerRadius(9), Padding = new Thickness(2),
+            Width = 32, Height = 32, CornerRadius = UiTokens.RadiusSm, Padding = new Thickness(2),
             Background = Brush("#F3F6FD"), VerticalAlignment = VerticalAlignment.Center,
             Child = iconImage
         };
@@ -3535,15 +3601,15 @@ public partial class MainWindow : Window
 
         var mid = new StackPanel { Margin = new Thickness(10, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         var nameLine = new StackPanel { Orientation = Orientation.Horizontal };
-        nameLine.Children.Add(new TextBlock { Text = a.Name, FontSize = 14.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 320 });
+        nameLine.Children.Add(new TextBlock { Text = a.Name, FontSize = UiTokens.Body, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 320 });
         nameLine.Children.Add(Pill(a.Category, "#EEF1F6", "#4E5D7A", new Thickness(8, 0, 0, 0)));
         mid.Children.Add(nameLine);
-        var track = new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Color.FromRgb(232, 236, 244)), Margin = new Thickness(0, 6, 0, 0) };
+        var track = new Border { Height = 6, CornerRadius = UiTokens.RadiusSm, Background = new SolidColorBrush(Color.FromRgb(232, 236, 244)), Margin = new Thickness(0, 6, 0, 0) };
         var barGrid = new Grid();
         double ratio = max <= 0 ? 0 : a.Seconds / max;
         barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.01, ratio), GridUnitType.Star) });
         barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.01, 1 - ratio), GridUnitType.Star) });
-        var fill = new Border { CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Color.FromRgb(47, 107, 255)) };
+        var fill = new Border { CornerRadius = UiTokens.RadiusSm, Background = new SolidColorBrush(Color.FromRgb(47, 107, 255)) };
         Grid.SetColumn(fill, 0);
         barGrid.Children.Add(fill);
         track.Child = barGrid;
@@ -3552,20 +3618,54 @@ public partial class MainWindow : Window
         grid.Children.Add(mid);
 
         var val = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
-        val.Children.Add(new TextBlock { Text = a.TimeText, FontSize = 14, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right });
-        val.Children.Add(new TextBlock { Text = total <= 0 ? "" : $"{a.Seconds / total * 100:0.0}%", FontSize = 11.5, Foreground = Brush("#8A97AD"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 2, 0, 0) });
+        val.Children.Add(new TextBlock { Text = a.TimeText, FontSize = UiTokens.Body, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right });
+        val.Children.Add(new TextBlock { Text = total <= 0 ? "" : $"{a.Seconds / total * 100:0.0}%", FontSize = UiTokens.Micro, Foreground = Brush("#8A97AD"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 2, 0, 0) });
         Grid.SetColumn(val, 3);
         grid.Children.Add(val);
         return grid;
     }
 
-    private UIElement TimeHeatTile(UsageAggregate a, double max)
+    // 应用热力 tile：名称区可用宽度 = tile 宽 - 左右内边距 18 - 图标 24 - 名称左间距 5。
+    private const double HeatTileMinWidth = 106;
+    private const double HeatTileMaxWidth = 176;
+    private const double HeatNameChrome = 18 + 24 + 5;
+
+    private double MeasureHeatName(string text)
+    {
+        if (text.Length == 0) return 0;
+        var probe = new TextBlock
+        {
+            Text = text, FontSize = UiTokens.Micro, FontWeight = FontWeights.SemiBold,
+            FontFamily = (FontFamily)FindResource("FontFamilyUI"),
+        };
+        probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return probe.DesiredSize.Width;
+    }
+
+    /// <summary>名称里最长不可断词的宽度：WPF 遇到比可用宽度还长的单词会强制从词中间断开。</summary>
+    private double HeatLongestToken(string name)
+    {
+        double longest = 0;
+        foreach (var token in name.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            longest = Math.Max(longest, MeasureHeatName(token));
+        return longest;
+    }
+
+    /// <summary>按最长不可断词统一 tile 宽度，让长名称在词边界换行，而不是被拦腰截断。</summary>
+    private double HeatTileWidth(IReadOnlyList<UsageAggregate> items)
+    {
+        double longest = 0;
+        foreach (var a in items) longest = Math.Max(longest, HeatLongestToken(a.Name));
+        return Math.Clamp(Math.Ceiling(longest) + HeatNameChrome + 2, HeatTileMinWidth, HeatTileMaxWidth);
+    }
+
+    private UIElement TimeHeatTile(UsageAggregate a, double max, double tileWidth)
     {
         double ratio = max <= 0 ? 0 : Math.Clamp(a.Seconds / max, 0, 1);
         byte alpha = (byte)(28 + ratio * 200);
         var tile = new Border
         {
-            Width = 106, Height = 88, CornerRadius = new CornerRadius(16), Margin = new Thickness(0, 0, 8, 8),
+            Width = tileWidth, Height = 88, CornerRadius = UiTokens.RadiusLg, Margin = new Thickness(0, 0, 8, 8),
             Background = new SolidColorBrush(Color.FromArgb(alpha, 47, 107, 255)),
             ToolTip = $"{a.Name}\n{a.TimeText} · {a.Category}\n{(a.Path.Length > 0 ? a.Path : a.Exe)}"
         };
@@ -3579,7 +3679,7 @@ public partial class MainWindow : Window
         RenderOptions.SetBitmapScalingMode(iconImage, BitmapScalingMode.HighQuality);
         var badge = new Border
         {
-            Width = 24, Height = 24, CornerRadius = new CornerRadius(7), Padding = new Thickness(2),
+            Width = 24, Height = 24, CornerRadius = UiTokens.RadiusSm, Padding = new Thickness(2),
             Background = new SolidColorBrush(Color.FromArgb(238, 255, 255, 255)),
             VerticalAlignment = VerticalAlignment.Top,
             Child = iconImage,
@@ -3587,11 +3687,14 @@ public partial class MainWindow : Window
         Grid.SetColumn(badge, 0);
         top.Children.Add(badge);
 
+        // 超过宽度上限的长词改用单行省略，避免出现 WorkBud / dy 这类词中断行。
+        bool nameFits = HeatLongestToken(a.Name) <= tileWidth - HeatNameChrome;
         var nameText = new TextBlock
         {
-            Text = a.Name, FontSize = 11, FontWeight = FontWeights.SemiBold,
+            Text = a.Name, FontSize = UiTokens.Micro, FontWeight = FontWeights.SemiBold,
             Foreground = new SolidColorBrush(ratio > 0.55 ? Colors.White : Color.FromRgb(30, 46, 74)),
-            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.None,
+            TextWrapping = nameFits ? TextWrapping.Wrap : TextWrapping.NoWrap,
+            TextTrimming = nameFits ? TextTrimming.None : TextTrimming.CharacterEllipsis,
             LineHeight = 14, MaxHeight = 29, Margin = new Thickness(5, 0, 0, 0),
         };
         ToolTipService.SetShowDuration(nameText, 20000);
@@ -3600,7 +3703,7 @@ public partial class MainWindow : Window
         sp.Children.Add(top);
         sp.Children.Add(new TextBlock
         {
-            Text = a.TimeText, FontSize = 10.5,
+            Text = a.TimeText, FontSize = UiTokens.Micro,
             Foreground = new SolidColorBrush(ratio > 0.55 ? Color.FromArgb(230, 255, 255, 255) : Color.FromRgb(94, 110, 138)),
             Margin = new Thickness(0, 4, 0, 0)
         });
@@ -3791,7 +3894,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             ?? BrandGlyph.Neutral(Colors.White, logoSize);
         var tile = new Border
         {
-            Width = tileSize, Height = tileSize, CornerRadius = new CornerRadius(compact ? 16 : 20),
+            Width = tileSize, Height = tileSize, CornerRadius = compact ? UiTokens.RadiusLg : UiTokens.RadiusXl,
             Background = new SolidColorBrush(tileColor),
             VerticalAlignment = VerticalAlignment.Center,
             Child = tileFace
@@ -3801,14 +3904,14 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
 
         var info = new StackPanel { Margin = compact ? new Thickness(12, 0, 8, 0) : new Thickness(17, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         var titleRow = new WrapPanel { Orientation = Orientation.Horizontal };
-        titleRow.Children.Add(new TextBlock { Text = g.Name, FontSize = compact ? 20 : 22, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        titleRow.Children.Add(new TextBlock { Text = g.Name, FontSize = compact ? UiTokens.TitleLarge : UiTokens.MetricS, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         titleRow.Children.Add(Pill(g.CountText, "#EEF1F6", "#4E5D7A", new Thickness(10, 0, 0, 0)));
         if (threshold > 0 && g.HasLow(threshold)) titleRow.Children.Add(Pill("电量偏低", "#FDE8EA", "#C93B48", new Thickness(8, 0, 0, 0)));
         info.Children.Add(titleRow);
         info.Children.Add(new TextBlock
         {
             Text = g.Mark,
-            FontSize = compact ? 12.5 : 13.5, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 5, 0, 0), TextWrapping = TextWrapping.Wrap
+            FontSize = compact ? UiTokens.Caption : UiTokens.Body, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 5, 0, 0), TextWrapping = TextWrapping.Wrap
         });
         Grid.SetColumn(info, 1);
         head.Children.Add(info);
@@ -3820,13 +3923,13 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             var stamp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
             stamp.Children.Add(new TextBlock
             {
-                Text = $"{lowest}%", FontSize = compact ? 30 : 34, FontWeight = FontWeights.Bold,
+                Text = $"{lowest}%", FontSize = compact ? UiTokens.Display : UiTokens.MetricM, FontWeight = FontWeights.Bold,
                 Foreground = new SolidColorBrush(low ? Color.FromRgb(201, 59, 72) : ColorFromHex(g.Color)),
                 HorizontalAlignment = HorizontalAlignment.Right
             });
             stamp.Children.Add(new TextBlock
             {
-                Text = g.Count > 1 ? "最低电量" : "当前电量", FontSize = 12.5, Foreground = Brush("#8A97AD"),
+                Text = g.Count > 1 ? "最低电量" : "当前电量", FontSize = UiTokens.Caption, Foreground = Brush("#8A97AD"),
                 HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 2, 0, 0)
             });
             Grid.SetColumn(stamp, 2);
@@ -3864,7 +3967,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         var look = KindLookFor(d.Kind);
         var badge = new Border
         {
-            Width = 46, Height = 46, CornerRadius = new CornerRadius(15),
+            Width = 46, Height = 46, CornerRadius = UiTokens.RadiusLg,
             Background = new SolidColorBrush(ColorFromHex(look.Tint)), VerticalAlignment = VerticalAlignment.Top,
             Child = KindGlyph(d.Kind, ColorFromHex(look.Ink), 26)
         };
@@ -3873,7 +3976,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
 
         var mid = new StackPanel { Margin = new Thickness(15, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         var nameRow = new WrapPanel { Orientation = Orientation.Horizontal };
-        nameRow.Children.Add(new TextBlock { Text = d.Title, FontSize = 18, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 2) });
+        nameRow.Children.Add(new TextBlock { Text = d.Title, FontSize = UiTokens.Title, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 2) });
         nameRow.Children.Add(Pill(d.KindLabel, look.Tint, look.Ink, new Thickness(9, 0, 0, 0)));
         if (d.Charging && !d.Full) nameRow.Children.Add(Pill("充电中", "#E2F6EE", "#0E8F63", new Thickness(7, 0, 0, 0)));
         if (d.Full) nameRow.Children.Add(Pill("已充满", "#E2F6EE", "#0E8F63", new Thickness(7, 0, 0, 0)));
@@ -3912,7 +4015,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         {
             mid.Children.Add(new TextBlock
             {
-                Text = line2, FontSize = 14, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 5, 0, 0),
+                Text = line2, FontSize = UiTokens.Body, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 5, 0, 0),
                 TextWrapping = TextWrapping.Wrap
             });
         }
@@ -3927,7 +4030,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         {
             mid.Children.Add(new TextBlock
             {
-                Text = string.Join(" · ", insightParts), FontSize = 13.5, Foreground = Brush("#33415E"),
+                Text = string.Join(" · ", insightParts), FontSize = UiTokens.Body, Foreground = Brush("#33415E"),
                 Margin = new Thickness(0, 5, 0, 0), TextWrapping = TextWrapping.Wrap
             });
         }
@@ -3949,10 +4052,10 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         row.Children.Add(mid);
 
         var pctStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
-        pctStack.Children.Add(new TextBlock { Text = d.PercentText, FontSize = 32, FontWeight = FontWeights.Bold, Foreground = accentBrush, HorizontalAlignment = HorizontalAlignment.Right });
+        pctStack.Children.Add(new TextBlock { Text = d.PercentText, FontSize = UiTokens.MetricM, FontWeight = FontWeights.Bold, Foreground = accentBrush, HorizontalAlignment = HorizontalAlignment.Right });
         pctStack.Children.Add(new TextBlock
         {
-            Text = d.PercentCaption, FontSize = 12.5, Foreground = Brush("#8A97AD"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 1, 0, 0)
+            Text = d.PercentCaption, FontSize = UiTokens.Caption, Foreground = Brush("#8A97AD"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 1, 0, 0)
         });
         Grid.SetColumn(pctStack, 2);
         row.Children.Add(pctStack);
@@ -3965,7 +4068,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         {
             var chartBorder = new Border
             {
-                Height = samples.Count >= 2 ? 50 : 42, CornerRadius = new CornerRadius(11), Background = new SolidColorBrush(Color.FromArgb(18, 47, 107, 255)),
+                Height = samples.Count >= 2 ? 50 : 42, CornerRadius = UiTokens.RadiusMd, Background = new SolidColorBrush(Color.FromArgb(18, 47, 107, 255)),
                 Margin = new Thickness(55, 12, 0, 0), Padding = new Thickness(8, 4, 8, 4), ClipToBounds = true
             };
             var chartGrid = new Grid();
@@ -3973,7 +4076,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             {
                 chartGrid.Children.Add(new TextBlock
                 {
-                    Text = "有线外设或协议尚未适配，没有可记录的电量曲线", FontSize = 12.5,
+                    Text = "有线外设或协议尚未适配，没有可记录的电量曲线", FontSize = UiTokens.Caption,
                     Foreground = Brush("#8A97AD"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0),
                     TextTrimming = TextTrimming.CharacterEllipsis
                 });
@@ -3991,13 +4094,13 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         int pct = d.Connected || d.Percent.HasValue ? d.SafePercent : 0;
         var track = new Border
         {
-            Height = 10, CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(Color.FromRgb(226, 232, 242)),
+            Height = 10, CornerRadius = UiTokens.RadiusSm, Background = new SolidColorBrush(Color.FromRgb(226, 232, 242)),
             Margin = new Thickness(55, 12, 0, 0), ClipToBounds = true
         };
         var barGrid = new Grid();
         barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(pct == 0 ? 0.01 : pct, GridUnitType.Star) });
         barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.01, 100 - pct), GridUnitType.Star) });
-        var fill = new Border { CornerRadius = new CornerRadius(5), Background = accentBrush };
+        var fill = new Border { CornerRadius = UiTokens.RadiusSm, Background = accentBrush };
         Grid.SetColumn(fill, 0);
         barGrid.Children.Add(fill);
         track.Child = barGrid;
@@ -4013,7 +4116,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         {
             foot.Children.Add(new TextBlock
             {
-                Text = string.Join(" · ", footParts), FontSize = 13.5, Foreground = Brush("#8A97AD"), VerticalAlignment = VerticalAlignment.Center,
+                Text = string.Join(" · ", footParts), FontSize = UiTokens.Body, Foreground = Brush("#8A97AD"), VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 10, 0),
                 ToolTip = string.Join("\n", footParts)
             });
@@ -4021,7 +4124,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         var hist = new Button
         {
             Content = d.ChargeSessions.Count > 0 ? $"历史与充电记录（{d.ChargeSessions.Count}）" : "历史记录",
-            FontSize = 13.5, Padding = new Thickness(12, 6, 12, 6), Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center
+            FontSize = UiTokens.Body, Padding = new Thickness(12, 6, 12, 6), Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center
         };
         hist.SetResourceReference(Button.StyleProperty, "SmallGhostButton");
         hist.Click += (_, _) => OpenBatteryHistory(d);
@@ -4149,7 +4252,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
     {
         var border = new Border
         {
-            CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 10, 14, 9),
+            CornerRadius = UiTokens.RadiusMd, Padding = new Thickness(14, 10, 14, 9),
             Background = new SolidColorBrush(Color.FromArgb(184, 255, 255, 255)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(102, 255, 255, 255)),
             BorderThickness = new Thickness(1)
@@ -4158,8 +4261,8 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         var head = new Grid();
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        head.Children.Add(new TextBlock { Text = title, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = Brush("#33415E") });
-        var count = new TextBlock { Text = samples.Count > 0 ? $"{samples.Count} 个采样点" : "暂无采样", FontSize = 12, Foreground = Brush("#7F8CA6") };
+        head.Children.Add(new TextBlock { Text = title, FontSize = UiTokens.Body, FontWeight = FontWeights.SemiBold, Foreground = Brush("#33415E") });
+        var count = new TextBlock { Text = samples.Count > 0 ? $"{samples.Count} 个采样点" : "暂无采样", FontSize = UiTokens.Caption, Foreground = Brush("#7F8CA6") };
         Grid.SetColumn(count, 1);
         head.Children.Add(count);
         sp.Children.Add(head);
@@ -4171,13 +4274,13 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         {
             chartGrid.Children.Add(new TextBlock
             {
-                Text = "数据不足，继续采集后会出现曲线", FontSize = 12, Foreground = Brush("#8A97B0"),
+                Text = "数据不足，继续采集后会出现曲线", FontSize = UiTokens.Caption, Foreground = Brush("#8A97B0"),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
             });
         }
         canvas.SizeChanged += (_, _) => DrawSparkline(canvas, samples, lineColor);
         sp.Children.Add(chartGrid);
-        sp.Children.Add(new TextBlock { Text = summary, FontSize = 12.5, Foreground = Brush("#5F6E8C"), Margin = new Thickness(0, 5, 0, 0), TextWrapping = TextWrapping.Wrap });
+        sp.Children.Add(new TextBlock { Text = summary, FontSize = UiTokens.Caption, Foreground = Brush("#5F6E8C"), Margin = new Thickness(0, 5, 0, 0), TextWrapping = TextWrapping.Wrap });
         border.Child = sp;
         return border;
     }
@@ -4523,8 +4626,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
     {
         ShowPage(PagePicks);
         if (NavPicks != null) NavPicks.IsChecked = true;
-        Width = Math.Min(1440, SystemParameters.WorkArea.Width);
-        Height = Math.Min(980, SystemParameters.WorkArea.Height);
+        ApplyCaptureSize();
         var deadline = DateTime.Now.AddSeconds(15);
         while (DateTime.Now < deadline && (TxtPicksSummary.Text.Contains("正在扫描") || _picksAll.Count == 0))
             await Task.Delay(100);
@@ -4556,8 +4658,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         await WaitForAutoScanAsync();
         ShowPage(PageBattery);
         if (NavBattery != null) NavBattery.IsChecked = true;
-        Width = Math.Min(1440, SystemParameters.WorkArea.Width);
-        Height = Math.Min(980, SystemParameters.WorkArea.Height);
+        ApplyCaptureSize();
         int threshold = Math.Clamp(_settings.LowBatteryThreshold, 0, 50);
         var snap = await Task.Run(() => PeripheralBatteryService.Load(threshold));
         ApplyBatterySnapshot(snap, threshold);
@@ -4604,8 +4705,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
     internal async Task<bool> CaptureLayoutUiAsync(string outBase)
     {
         await WaitForAutoScanAsync();
-        Width = Math.Min(1440, SystemParameters.WorkArea.Width);
-        Height = Math.Min(980, SystemParameters.WorkArea.Height);
+        ApplyCaptureSize();
         if (NavOverview != null) NavOverview.IsChecked = true;
         ShowPage(PageOverview);
         await Task.Delay(350);
@@ -4636,8 +4736,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         await WaitForAutoScanAsync();
         ShowPage(PageTimeUse);
         if (NavTimeUse != null) NavTimeUse.IsChecked = true;
-        Width = Math.Min(1440, SystemParameters.WorkArea.Width);
-        Height = Math.Min(980, SystemParameters.WorkArea.Height);
+        ApplyCaptureSize();
         _timeFrom = DateTime.Today;
         _timeTo = DateTime.Today;
         _timeRangeReady = true;
@@ -4670,12 +4769,47 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         if (Content is FrameworkElement root) CaptureVisualTo(root, path);
     }
 
+    /// <summary>UI 测试截图尺寸：默认不超过工作区；设置 MAXXING_UI_TEST_SIZE=1920x1080 可覆盖，用于检查大窗口下的布局。</summary>
+    private static (double Width, double Height) CaptureSize()
+    {
+        var raw = Environment.GetEnvironmentVariable("MAXXING_UI_TEST_SIZE");
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            var parts = raw.Trim().Split('x', 'X', '*');
+            if (parts.Length == 2 && double.TryParse(parts[0], out double w) && double.TryParse(parts[1], out double h) && w >= 320 && h >= 240)
+                return (w, h);
+        }
+        return (Math.Min(1440, SystemParameters.WorkArea.Width), Math.Min(980, SystemParameters.WorkArea.Height));
+    }
+
+    /// <summary>按截图尺寸布置窗口。窗口本身会被系统钳制到当前屏幕，所以同时把根元素强制成目标尺寸，
+    /// 让 RenderTargetBitmap 渲染出真实的大窗口布局（检查溢出 / 裁切 / 横向滚动条）。</summary>
+    private void ApplyCaptureSize()
+    {
+        var (w, h) = CaptureSize();
+        // 最大化状态下 Width/Height 会被忽略，先回到普通状态
+        if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+        Width = w; Height = h;
+        UpdateLayout();
+        // 窗口仍被系统钳制时，退而求其次：把根元素强制成目标尺寸（超出窗口的部分会被裁掉，但布局是真实的大窗口布局）
+        if (Content is FrameworkElement root && (Math.Abs(root.ActualWidth - w) > 2 || Math.Abs(root.ActualHeight - h) > 2))
+        {
+            root.Width = w;
+            root.Height = h;
+            root.UpdateLayout();
+        }
+    }
+
     private static void CaptureVisualTo(FrameworkElement root, string path)
     {
         root.UpdateLayout();
         int w = Math.Max(1, (int)Math.Ceiling(root.ActualWidth));
         int h = Math.Max(1, (int)Math.Ceiling(root.ActualHeight));
         if (w <= 1 || h <= 1) return;
+        // 截图尺寸大于屏幕时，窗口给根元素的布局槽偏小，WPF 会按槽裁掉超出部分；
+        // 这里按根元素自身尺寸重新排一次版，布局槽与渲染尺寸一致就不会被裁。
+        root.Measure(new Size(w, h));
+        root.Arrange(new Rect(0, 0, w, h));
         var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
         rtb.Render(root);
         var enc = new PngBitmapEncoder();
@@ -4758,7 +4892,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
                          ?? IconService.GetGenericAppIcon();
         var tile = new Border
         {
-            Width = 46, Height = 46, CornerRadius = new CornerRadius(14),
+            Width = 46, Height = 46, CornerRadius = UiTokens.RadiusMd,
             Background = new SolidColorBrush(Color.FromRgb(243, 246, 253)),
             Child = new Image { Source = iconSource, Width = 36, Height = 36, Stretch = Stretch.Uniform },
         };
@@ -4767,21 +4901,21 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         head.Children.Add(tile);
 
         var titleBox = new StackPanel { Margin = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-        titleBox.Children.Add(new TextBlock { Text = app.Name, FontSize = 17, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+        titleBox.Children.Add(new TextBlock { Text = app.Name, FontSize = UiTokens.Title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
         string subLine = app.SubLine;
-        titleBox.Children.Add(new TextBlock { Text = subLine, FontSize = 12, Foreground = Brush("#8A97AD"), Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap, ToolTip = app.VersionLine });
+        titleBox.Children.Add(new TextBlock { Text = subLine, FontSize = UiTokens.Caption, Foreground = Brush("#8A97AD"), Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap, ToolTip = app.VersionLine });
         Grid.SetColumn(titleBox, 1);
         head.Children.Add(titleBox);
 
         var state = new Border
         {
             Background = new SolidColorBrush(app.IsInstalled ? Color.FromRgb(226, 246, 238) : Color.FromRgb(238, 241, 246)),
-            CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 3, 8, 3), VerticalAlignment = VerticalAlignment.Top
+            CornerRadius = UiTokens.RadiusSm, Padding = new Thickness(8, 3, 8, 3), VerticalAlignment = VerticalAlignment.Top
         };
         state.Child = new TextBlock
         {
             Text = app.IsInstalled ? (app.InstalledVersion.Length > 0 ? "v" + app.InstalledVersion : "已安装") : "未检测到",
-            FontSize = 11.5, FontWeight = FontWeights.SemiBold,
+            FontSize = UiTokens.Micro, FontWeight = FontWeights.SemiBold,
             Foreground = new SolidColorBrush(app.IsInstalled ? Color.FromRgb(14, 143, 99) : Color.FromRgb(95, 110, 140)),
             ToolTip = app.IsInstalled ? app.VersionLine : "已检查卸载注册表、MSI、Store 应用、开始菜单/桌面快捷方式、运行进程与常用绿色版目录，仍未发现；如果是放在冷门目录的绿色版，可手动定位 exe。"
         };
@@ -4791,12 +4925,12 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
 
         root.Children.Add(new TextBlock
         {
-            Text = app.Tagline, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = Brush("#33415E"),
+            Text = app.Tagline, FontSize = UiTokens.Body, FontWeight = FontWeights.SemiBold, Foreground = Brush("#33415E"),
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0)
         });
         root.Children.Add(new TextBlock
         {
-            Text = app.Description, FontSize = 12.5, Foreground = Brush("#5F6E8C"), TextWrapping = TextWrapping.Wrap,
+            Text = app.Description, FontSize = UiTokens.Caption, Foreground = Brush("#5F6E8C"), TextWrapping = TextWrapping.Wrap,
             LineHeight = 19, Margin = new Thickness(0, 5, 0, 0), MaxHeight = 96
         });
 
@@ -4804,7 +4938,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         {
             root.Children.Add(new TextBlock
             {
-                Text = app.InfoLine, FontSize = 11.5, Foreground = Brush("#7F8CA6"), TextWrapping = TextWrapping.Wrap,
+                Text = app.InfoLine, FontSize = UiTokens.Micro, Foreground = Brush("#7F8CA6"), TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 7, 0, 0), ToolTip = app.InfoLine
             });
         }
@@ -4813,12 +4947,12 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             bool high = app.RiskLevel == "高";
             root.Children.Add(new Border
             {
-                CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 7, 0, 0),
+                CornerRadius = UiTokens.RadiusSm, Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 7, 0, 0),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Background = new SolidColorBrush(high ? Color.FromRgb(253, 232, 234) : Color.FromRgb(255, 241, 217)),
                 Child = new TextBlock
                 {
-                    Text = "⚠ " + app.RiskBadgeText, FontSize = 11.5, FontWeight = FontWeights.SemiBold,
+                    Text = "⚠ " + app.RiskBadgeText, FontSize = UiTokens.Micro, FontWeight = FontWeights.SemiBold,
                     Foreground = new SolidColorBrush(high ? Color.FromRgb(0xC9, 0x3B, 0x48) : Color.FromRgb(0xB8, 0x6E, 0x00)),
                     TextWrapping = TextWrapping.Wrap
                 }
@@ -5044,10 +5178,11 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
     {
         var card = new Border
         {
-            Background = Brush("#B3FFFFFF"), CornerRadius = new CornerRadius(16),
-            BorderBrush = Brush("#CCFFFFFF"), BorderThickness = new Thickness(1),
+            CornerRadius = UiTokens.RadiusLg,
+            BorderThickness = new Thickness(1),
             Padding = new Thickness(18, 16, 18, 14), Margin = new Thickness(6, 6, 6, 6), MinHeight = 168
         };
+        Glass(card, "GlassBrush", "GlassBorderBrush");
         var root = new StackPanel();
         var head = new Grid();
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -5056,10 +5191,10 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
 
         var tile = new Border
         {
-            Width = 40, Height = 40, CornerRadius = new CornerRadius(12), Background = Brush("#E2F6EE"),
+            Width = 40, Height = 40, CornerRadius = UiTokens.RadiusMd, Background = Brush("#E2F6EE"),
             Child = new TextBlock
             {
-                Text = "\uE8FD", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 18,
+                Text = "\uE8FD", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = UiTokens.Title,
                 Foreground = Brush("#0E8F63"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
             }
         };
@@ -5067,8 +5202,8 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         head.Children.Add(tile);
 
         var mid = new StackPanel { Margin = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-        mid.Children.Add(new TextBlock { Text = layout.Name, FontSize = 16, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-        mid.Children.Add(new TextBlock { Text = layout.ResolutionText, FontSize = 12, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 3, 0, 0) });
+        mid.Children.Add(new TextBlock { Text = layout.Name, FontSize = UiTokens.Subtitle, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+        mid.Children.Add(new TextBlock { Text = layout.ResolutionText, FontSize = UiTokens.Caption, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 3, 0, 0) });
         Grid.SetColumn(mid, 1);
         head.Children.Add(mid);
 
@@ -5077,24 +5212,24 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         {
             badges.Children.Add(new Border
             {
-                Background = Brush("#FFF1E2"), CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 5, 0),
+                Background = Brush("#FFF1E2"), CornerRadius = UiTokens.RadiusSm, Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 5, 0),
                 VerticalAlignment = VerticalAlignment.Top,
-                Child = new TextBlock { Text = $"槽位 {layout.Slot}", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = Brush("#B45309") }
+                Child = new TextBlock { Text = $"槽位 {layout.Slot}", FontSize = UiTokens.Micro, FontWeight = FontWeights.SemiBold, Foreground = Brush("#B45309") }
             });
         }
         if (_layoutCurrent != null && _layoutCurrent.Success && layout.MatchesResolution(_layoutCurrent.ScreenWidth, _layoutCurrent.ScreenHeight))
         {
             badges.Children.Add(new Border
             {
-                Background = Brush("#E2F6EE"), CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 5, 0),
+                Background = Brush("#E2F6EE"), CornerRadius = UiTokens.RadiusSm, Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 5, 0),
                 VerticalAlignment = VerticalAlignment.Top,
-                Child = new TextBlock { Text = "当前分辨率", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = Brush("#0E8F63") }
+                Child = new TextBlock { Text = "当前分辨率", FontSize = UiTokens.Micro, FontWeight = FontWeights.SemiBold, Foreground = Brush("#0E8F63") }
             });
         }
         badges.Children.Add(new Border
         {
-            Background = Brush("#EAF1FF"), CornerRadius = new CornerRadius(9), Padding = new Thickness(9, 3, 9, 3), VerticalAlignment = VerticalAlignment.Top,
-            Child = new TextBlock { Text = $"{layout.Icons.Count} 图标", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = Brush("#1E52D6") }
+            Background = Brush("#EAF1FF"), CornerRadius = UiTokens.RadiusSm, Padding = new Thickness(9, 3, 9, 3), VerticalAlignment = VerticalAlignment.Top,
+            Child = new TextBlock { Text = $"{layout.Icons.Count} 图标", FontSize = UiTokens.Micro, FontWeight = FontWeights.SemiBold, Foreground = Brush("#1E52D6") }
         });
         Grid.SetColumn(badges, 2);
         head.Children.Add(badges);
@@ -5102,7 +5237,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
 
         root.Children.Add(new TextBlock
         {
-            Text = layout.TimeText, FontSize = 12.5, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 12, 0, 0)
+            Text = layout.TimeText, FontSize = UiTokens.Caption, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 12, 0, 0)
         });
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
@@ -5688,6 +5823,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         UsageContentPanel.Children.Add(BuildWorkBuddyCard(snap, today, week));
         UsageContentPanel.Children.Add(BuildDeepSeekCard(snap, today, week));
         UsageContentPanel.Children.Add(BuildDoubaoCard(snap, today, week));
+        UsageContentPanel.Children.Add(BuildFreeTierBoard());
     }
 
     private Border BuildQuotaOverview(AiUsageSnapshot snap)
@@ -5700,13 +5836,13 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         int activeCount = live.Count + rest.Count;
 
         var heading = new StackPanel { Orientation = Orientation.Horizontal };
-        heading.Children.Add(new TextBlock { Text = "额度总览", FontSize = 19, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        heading.Children.Add(new TextBlock { Text = "额度总览", FontSize = UiTokens.Title, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         if (snap.Quotas.Any(q => q.UpdatedAt.HasValue))
         {
             var latest = snap.Quotas.Where(q => q.UpdatedAt.HasValue).Max(q => q.UpdatedAt!.Value);
             heading.Children.Add(new TextBlock
             {
-                Text = $"{latest:HH:mm} 更新", FontSize = 12.5, Foreground = Brush("#7F8CA6"),
+                Text = $"{latest:HH:mm} 更新", FontSize = UiTokens.Caption, Foreground = Brush("#7F8CA6"),
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 2, 0, 0),
             });
         }
@@ -5717,12 +5853,12 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         heading.Children.Add(new TextBlock
         {
             Text = activeCount > 0 ? sourceSummary : "尚未配置平台",
-            FontSize = 12.5, Foreground = Brush("#8A97AD"),
+            FontSize = UiTokens.Caption, Foreground = Brush("#8A97AD"),
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 2, 0, 0),
         });
         heading.Children.Add(new TextBlock
         {
-            Text = "点击卡片可配置", FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = Brush("#3D6FE8"),
+            Text = "点击卡片可配置", FontSize = UiTokens.Caption, FontWeight = FontWeights.SemiBold, Foreground = Brush("#2F6BFF"),
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 2, 0, 0),
         });
         root.Children.Add(heading);
@@ -5738,7 +5874,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         {
             root.Children.Add(new TextBlock
             {
-                Text = "还没有读取到额度，点击下面「配置更多平台」登录或填写凭据即可点亮。", FontSize = 12.5,
+                Text = "还没有读取到额度，点击下面「配置更多平台」登录或填写凭据即可点亮。", FontSize = UiTokens.Caption,
                 Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 10, 0, 0),
             });
         }
@@ -5747,7 +5883,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         {
             root.Children.Add(new TextBlock
             {
-                Text = "已配置，暂无可用额度", FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brush("#52627F"),
+                Text = "已配置，暂无可用额度", FontSize = UiTokens.Caption, FontWeight = FontWeights.SemiBold, Foreground = Brush("#52627F"),
                 Margin = new Thickness(0, 18, 0, 0),
             });
             var wrap = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
@@ -5756,12 +5892,14 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
                 var chip = new Border
                 {
                     Width = 208, Height = 42, Margin = new Thickness(0, 0, 8, 8),
-                    Background = Brush("#66FFFFFF"), CornerRadius = new CornerRadius(12),
-                    BorderBrush = Brush("#99FFFFFF"), BorderThickness = new Thickness(1),
+                    CornerRadius = UiTokens.RadiusMd,
+                    BorderThickness = new Thickness(1),
                     Padding = new Thickness(10, 6, 10, 6), Cursor = Cursors.Hand,
                 };
-                chip.MouseEnter += (_, _) => { chip.Background = Brush("#E8FFFFFF"); chip.BorderBrush = Brush("#A9C1F5"); };
-                chip.MouseLeave += (_, _) => { chip.Background = Brush("#66FFFFFF"); chip.BorderBrush = Brush("#99FFFFFF"); };
+                Glass(chip, "GlassSoftBrush", "GlassBorderBrush");
+                chip.MouseEnter += (_, _) => { Glass(chip, "GlassStrongBrush", null); chip.BorderBrush = Brush("#A9C1F5"); };
+                chip.MouseLeave += (_, _) => Glass(chip, "GlassSoftBrush", "GlassBorderBrush");
+        Motion.AttachLift(chip, 1);
                 var qid = q.Id;
                 chip.MouseLeftButtonUp += (_, e) => { OpenProviderConfig(qid); e.Handled = true; };
                 var row = new Grid();
@@ -5775,21 +5913,21 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
                 row.Children.Add(logo);
                 var nm = new TextBlock
                 {
-                    Text = q.Name, FontSize = 12.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+                    Text = q.Name, FontSize = UiTokens.Caption, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(7, 0, 4, 0), TextTrimming = TextTrimming.CharacterEllipsis,
                 };
                 Grid.SetColumn(nm, 1);
                 row.Children.Add(nm);
                 var st = new TextBlock
                 {
-                    Text = q.StatusText, FontSize = 11, Foreground = Brush("#8A97AD"),
+                    Text = q.StatusText, FontSize = UiTokens.Micro, Foreground = Brush("#8A97AD"),
                     VerticalAlignment = VerticalAlignment.Center,
                 };
                 Grid.SetColumn(st, 2);
                 row.Children.Add(st);
                 var gear = new TextBlock
                 {
-                    Text = "\uE713", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 11,
+                    Text = "\uE713", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = UiTokens.Micro,
                     Foreground = Brush("#9AA7BC"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0),
                 };
                 Grid.SetColumn(gear, 3);
@@ -5799,7 +5937,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
                 chip.ToolTip = new ToolTip
                 {
                     Style = Application.Current?.TryFindResource("CapsuleToolTip") as Style,
-                    Content = new TextBlock { Text = chipTip, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, LineHeight = 19 },
+                    Content = new TextBlock { Text = chipTip, FontSize = UiTokens.Caption, TextWrapping = TextWrapping.Wrap, LineHeight = 19 },
                 };
                 wrap.Children.Add(chip);
             }
@@ -5815,11 +5953,13 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         var entry = new Border
         {
             Margin = new Thickness(0, 16, 0, 0), Padding = new Thickness(14, 11, 14, 11),
-            Background = Brush("#66FFFFFF"), CornerRadius = new CornerRadius(14),
-            BorderBrush = Brush("#99FFFFFF"), BorderThickness = new Thickness(1), Cursor = Cursors.Hand,
+            CornerRadius = UiTokens.RadiusMd,
+            BorderThickness = new Thickness(1), Cursor = Cursors.Hand,
         };
-        entry.MouseEnter += (_, _) => { entry.Background = Brush("#E8FFFFFF"); entry.BorderBrush = Brush("#A9C1F5"); };
-        entry.MouseLeave += (_, _) => { entry.Background = Brush("#66FFFFFF"); entry.BorderBrush = Brush("#99FFFFFF"); };
+        Glass(entry, "GlassSoftBrush", "GlassBorderBrush");
+        entry.MouseEnter += (_, _) => { Glass(entry, "GlassStrongBrush", null); entry.BorderBrush = Brush("#A9C1F5"); };
+        entry.MouseLeave += (_, _) => Glass(entry, "GlassSoftBrush", "GlassBorderBrush");
+        Motion.AttachLift(entry);
         entry.MouseLeftButtonUp += (_, e) => { OpenMoreProvidersDialog(); e.Handled = true; };
 
         var row = new Grid();
@@ -5829,11 +5969,11 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
 
         var iconBox = new Border
         {
-            Width = 36, Height = 36, CornerRadius = new CornerRadius(11), Background = Brush("#E8F0FF"),
+            Width = 36, Height = 36, CornerRadius = UiTokens.RadiusMd, Background = Brush("#E8F0FF"),
             VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock
             {
-                Text = "\uE710", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 16,
+                Text = "\uE710", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = UiTokens.Subtitle,
                 Foreground = Brush("#2F6BFF"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             },
         };
@@ -5843,12 +5983,12 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(11, 0, 8, 0) };
         text.Children.Add(new TextBlock
         {
-            Text = "配置更多平台", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Brush("#22304F"),
+            Text = "配置更多平台", FontSize = UiTokens.Body, FontWeight = FontWeights.SemiBold, Foreground = Brush("#22304F"),
         });
         text.Children.Add(new TextBlock
         {
             Text = $"已配置 {activeCount} 个 · 共 {snap.Quotas.Count} 个平台可选，点击选择要配置的平台",
-            FontSize = 12, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 3, 0, 0),
+            FontSize = UiTokens.Caption, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 3, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
         Grid.SetColumn(text, 1);
@@ -5856,7 +5996,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
 
         var arrow = new TextBlock
         {
-            Text = "\uE76C", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 12,
+            Text = "\uE76C", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = UiTokens.Caption,
             Foreground = Brush("#9AA7BC"), VerticalAlignment = VerticalAlignment.Center,
         };
         Grid.SetColumn(arrow, 2);
@@ -5884,12 +6024,14 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         var accentBrush = new SolidColorBrush(accent);
         var tile = new Border
         {
-            Background = Brush("#99FFFFFF"), CornerRadius = new CornerRadius(16),
-            BorderBrush = Brush("#CCFFFFFF"), BorderThickness = new Thickness(1),
+            CornerRadius = UiTokens.RadiusLg,
+            BorderThickness = new Thickness(1),
             Padding = new Thickness(13, 12, 13, 13), Margin = new Thickness(0, 0, 9, 0), Cursor = Cursors.Hand,
         };
-        tile.MouseEnter += (_, _) => { tile.Background = Brush("#E8FFFFFF"); tile.BorderBrush = Brush("#A9C1F5"); };
-        tile.MouseLeave += (_, _) => { tile.Background = Brush("#99FFFFFF"); tile.BorderBrush = Brush("#CCFFFFFF"); };
+        Glass(tile, "NestedBrush", "GlassBorderBrush");
+        tile.MouseEnter += (_, _) => { Glass(tile, "GlassStrongBrush", null); tile.BorderBrush = Brush("#A9C1F5"); };
+        tile.MouseLeave += (_, _) => Glass(tile, "NestedBrush", "GlassBorderBrush");
+        Motion.AttachLift(tile);
         string qid = q.Id;
         tile.MouseLeftButtonUp += (_, e) => { OpenProviderConfig(qid); e.Handled = true; };
         var sp = new StackPanel();
@@ -5903,14 +6045,14 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         top.Children.Add(logo);
         var nameText = new TextBlock
         {
-            Text = q.Name, FontSize = 13.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+            Text = q.Name, FontSize = UiTokens.Body, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(7, 0, 4, 0), TextTrimming = TextTrimming.CharacterEllipsis,
         };
         Grid.SetColumn(nameText, 1);
         top.Children.Add(nameText);
         var tileGear = new TextBlock
         {
-            Text = "\uE713", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 11,
+            Text = "\uE713", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = UiTokens.Micro,
             Foreground = Brush("#9AA7BC"), VerticalAlignment = VerticalAlignment.Center,
         };
         Grid.SetColumn(tileGear, 2);
@@ -5919,7 +6061,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
 
         sp.Children.Add(new TextBlock
         {
-            Text = q.Headline, FontSize = 27, FontWeight = FontWeights.Bold,
+            Text = q.Headline, FontSize = UiTokens.Display, FontWeight = FontWeights.Bold,
             Foreground = q.IsLive ? accentBrush : Brush("#9AA6BC"), Margin = new Thickness(0, 10, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
@@ -5928,7 +6070,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             Text = q.IsLive
                 ? (q.HeadlineLabel.Length > 0 ? q.HeadlineLabel + (q.Plan.Length > 0 ? " · " + q.Plan : "") : q.Plan) + (q.IsStaleCache ? " · 上次缓存" : (q.NetworkLive ? "" : " · 本机"))
                 : q.StatusText,
-            FontSize = 12, Foreground = Brush(q.IsLive ? (q.IsStaleCache ? "#B86E00" : "#5F6E8C") : "#8A97AD"), Margin = new Thickness(0, 1, 0, 0),
+            FontSize = UiTokens.Caption, Foreground = Brush(q.IsLive ? (q.IsStaleCache ? "#B86E00" : "#5F6E8C") : "#8A97AD"), Margin = new Thickness(0, 1, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
 
@@ -5956,7 +6098,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         if (detail.Length == 0) detail = q.DetailLine;
         sp.Children.Add(new TextBlock
         {
-            Text = detail, FontSize = 11.5, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 8, 0, 0),
+            Text = detail, FontSize = UiTokens.Micro, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 8, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis, LineHeight = 16, MaxHeight = 32, TextWrapping = TextWrapping.Wrap,
         });
         tile.Child = sp;
@@ -5964,7 +6106,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         tile.ToolTip = new ToolTip
         {
             Style = Application.Current?.TryFindResource("CapsuleToolTip") as Style,
-            Content = new TextBlock { Text = tileTip, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, LineHeight = 19 },
+            Content = new TextBlock { Text = tileTip, FontSize = UiTokens.Caption, TextWrapping = TextWrapping.Wrap, LineHeight = 19 },
         };
         return tile;
     }
@@ -6039,7 +6181,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         FrameworkElement tileContent = ProviderLogos.Create(providerId, 34);
         var tile = new Border
         {
-            Width = 52, Height = 52, CornerRadius = new CornerRadius(16), Background = Brush(softHex),
+            Width = 52, Height = 52, CornerRadius = UiTokens.RadiusLg, Background = Brush(softHex),
             VerticalAlignment = VerticalAlignment.Center,
             Child = tileContent,
         };
@@ -6047,7 +6189,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         top.Children.Add(tile);
         var head = new StackPanel { Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         var heading = new StackPanel { Orientation = Orientation.Horizontal };
-        heading.Children.Add(new TextBlock { Text = title, FontSize = 22, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
+        heading.Children.Add(new TextBlock { Text = title, FontSize = UiTokens.TitleLarge, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
         heading.Children.Add(Pill(badge, softHex, accentHex, new Thickness(10, 0, 0, 0)));
         string tipText = string.Join("\n", new[] { subtitle, note }.Where(s => !string.IsNullOrWhiteSpace(s)));
         if (tipText.Length > 0)
@@ -6057,7 +6199,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             info.ToolTip = new ToolTip
             {
                 Style = Application.Current?.TryFindResource("CapsuleToolTip") as Style,
-                Content = new TextBlock { Text = tipText, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, LineHeight = 19, MaxWidth = 330 },
+                Content = new TextBlock { Text = tipText, FontSize = UiTokens.Caption, TextWrapping = TextWrapping.Wrap, LineHeight = 19, MaxWidth = 330 },
             };
             heading.Children.Add(info);
         }
@@ -6089,20 +6231,21 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             var st = stats[i];
             var box = new Border
             {
-                Background = Brush("#99FFFFFF"), CornerRadius = new CornerRadius(14),
-                BorderBrush = Brush("#CCFFFFFF"), BorderThickness = new Thickness(1),
+                CornerRadius = UiTokens.RadiusMd,
+                BorderThickness = new Thickness(1),
                 Padding = new Thickness(14, 10, 14, 11),
                 Margin = new Thickness(0, 0, i == stats.Count - 1 ? 0 : 10, 0),
             };
+            Glass(box, "NestedBrush", "GlassBorderBrush");
             var sp = new StackPanel();
-            sp.Children.Add(new TextBlock { Text = st.Label, FontSize = 12.5, Foreground = Brush("#5F6E8C") });
+            sp.Children.Add(new TextBlock { Text = st.Label, FontSize = UiTokens.Caption, Foreground = Brush("#5F6E8C") });
             sp.Children.Add(new TextBlock
             {
-                Text = st.Value, FontSize = 24, FontWeight = FontWeights.Bold, Foreground = Brush(st.AccentHex),
+                Text = st.Value, FontSize = UiTokens.MetricS, FontWeight = FontWeights.Bold, Foreground = Brush(st.AccentHex),
                 Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis
             });
             if (st.Sub.Length > 0)
-                sp.Children.Add(new TextBlock { Text = st.Sub, FontSize = 12, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap, LineHeight = 17 });
+                sp.Children.Add(new TextBlock { Text = st.Sub, FontSize = UiTokens.Caption, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap, LineHeight = 17 });
             box.Child = sp;
             Grid.SetColumn(box, i);
             grid.Children.Add(box);
@@ -6113,30 +6256,31 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
     {
         var row = new Border
         {
-            Background = Brush("#B3FFFFFF"), CornerRadius = new CornerRadius(14),
-            BorderBrush = Brush("#CCFFFFFF"), BorderThickness = new Thickness(1),
+            CornerRadius = UiTokens.RadiusMd,
+            BorderThickness = new Thickness(1),
             Padding = new Thickness(16, 11, 16, 11), Margin = new Thickness(0, 0, 0, 8)
         };
+        Glass(row, "GlassBrush", "GlassBorderBrush");
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var heading = new StackPanel { Orientation = Orientation.Horizontal };
-        heading.Children.Add(new TextBlock { Text = title, FontSize = 15.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 560 });
+        heading.Children.Add(new TextBlock { Text = title, FontSize = UiTokens.Subtitle, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 560 });
         if (isToday) heading.Children.Add(Pill("今天", "#E8F0FF", "#1E52D6", new Thickness(8, 0, 0, 0)));
         left.Children.Add(heading);
-        left.Children.Add(new TextBlock { Text = meta, FontSize = 12.5, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 4, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+        left.Children.Add(new TextBlock { Text = meta, FontSize = UiTokens.Caption, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 4, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
         Grid.SetColumn(left, 0);
         grid.Children.Add(left);
 
         var right = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
         var line = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        line.Children.Add(new TextBlock { Text = bigValue, FontSize = 20, FontWeight = FontWeights.Bold, Foreground = Brush(accentHex), VerticalAlignment = VerticalAlignment.Center });
+        line.Children.Add(new TextBlock { Text = bigValue, FontSize = UiTokens.TitleLarge, FontWeight = FontWeights.Bold, Foreground = Brush(accentHex), VerticalAlignment = VerticalAlignment.Center });
         if (bigUnit.Length > 0)
-            line.Children.Add(new TextBlock { Text = " " + bigUnit, FontSize = 12.5, Foreground = Brush("#7F8CA6"), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3) });
+            line.Children.Add(new TextBlock { Text = " " + bigUnit, FontSize = UiTokens.Caption, Foreground = Brush("#7F8CA6"), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3) });
         right.Children.Add(line);
         if (subLine.Length > 0)
-            right.Children.Add(new TextBlock { Text = subLine, FontSize = 12, Foreground = Brush("#7F8CA6"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 2, 0, 0) });
+            right.Children.Add(new TextBlock { Text = subLine, FontSize = UiTokens.Caption, Foreground = Brush("#7F8CA6"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 2, 0, 0) });
         Grid.SetColumn(right, 1);
         grid.Children.Add(right);
         row.Child = grid;
@@ -6145,17 +6289,17 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
 
     private static TextBlock SectionLabel(string text) => new()
     {
-        Text = text, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = Brush("#4E5D7A"), Margin = new Thickness(2, 14, 0, 8)
+        Text = text, FontSize = UiTokens.Body, FontWeight = FontWeights.SemiBold, Foreground = Brush("#4E5D7A"), Margin = new Thickness(2, 14, 0, 8)
     };
 
     private static Border MiniNotice(bool warn, string text)
     {
         return new Border
         {
-            Background = Brush(warn ? "#FFF6E4" : "#EEF4FF"), CornerRadius = new CornerRadius(12),
+            Background = Brush(warn ? "#FFF6E4" : "#EEF4FF"), CornerRadius = UiTokens.RadiusMd,
             BorderBrush = Brush(warn ? "#F1D9AA" : "#D5E2FB"), BorderThickness = new Thickness(1),
             Padding = new Thickness(13, 9, 13, 9), Margin = new Thickness(0, 0, 0, 8),
-            Child = new TextBlock { Text = text, FontSize = 13.5, Foreground = Brush(warn ? "#7A5208" : "#29488F"), TextWrapping = TextWrapping.Wrap, LineHeight = 20 }
+            Child = new TextBlock { Text = text, FontSize = UiTokens.Body, Foreground = Brush(warn ? "#7A5208" : "#29488F"), TextWrapping = TextWrapping.Wrap, LineHeight = 20 }
         };
     }
 
@@ -6196,7 +6340,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
                     $"{s.TimeText} · 共 {s.Turns} 轮 · 会话 {s.SessionId[..Math.Min(8, s.SessionId.Length)]}…",
                     "+" + AiUsageMath.FormatCredit(s.Credits ?? 0), "额度", "#2F6BFF"));
             }
-            if (sessions.Count > 8) children.Add(new TextBlock { Text = $"另有 {sessions.Count - 8} 个更早会话", FontSize = 12, Foreground = Brush("#8A97AD"), Margin = new Thickness(2, 2, 0, 0) });
+            if (sessions.Count > 8) children.Add(new TextBlock { Text = $"另有 {sessions.Count - 8} 个更早会话", FontSize = UiTokens.Caption, Foreground = Brush("#8A97AD"), Margin = new Thickness(2, 2, 0, 0) });
         }
         return BuildUsageShell("WorkBuddy", "自动 · 平台额度", "#2F6BFF", "#E8F0FF", "workbuddy",
             "直接读取本机 workbuddy.db 中每个会话的额度记录", stats, note, children);
@@ -6239,7 +6383,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
                     $"{s.TimeText} · {s.Model}" + (s.Turns > 0 ? $" · 第 {s.Turns} 轮" : "") + $" · 输入 {AiUsageMath.FormatTokens(s.InputTokens)} / 输出 {AiUsageMath.FormatTokens(s.OutputTokens)} / 缓存 {AiUsageMath.FormatTokens(s.CacheReadTokens + s.CacheWriteTokens)}",
                     AiUsageMath.FormatTokens(s.TotalTokens), "tokens", "#2F6BFF", sub));
             }
-            if (sessions.Count > 8) children.Add(new TextBlock { Text = $"另有 {sessions.Count - 8} 个更早会话", FontSize = 12, Foreground = Brush("#8A97AD"), Margin = new Thickness(2, 2, 0, 0) });
+            if (sessions.Count > 8) children.Add(new TextBlock { Text = $"另有 {sessions.Count - 8} 个更早会话", FontSize = UiTokens.Caption, Foreground = Brush("#8A97AD"), Margin = new Thickness(2, 2, 0, 0) });
         }
         return BuildUsageShell("DeepSeek", "自动 · Token + 余额缓存", "#4D6BFE", "#EAF0FF", "deepseek",
             "读取 DeepSeek Harness 本地会话 token 与客户端余额缓存", stats, note, children);
@@ -6265,12 +6409,13 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         // 手动记账表单
         var form = new Border
         {
-            Background = Brush("#B3FFFFFF"), CornerRadius = new CornerRadius(14),
-            BorderBrush = Brush("#CCFFFFFF"), BorderThickness = new Thickness(1),
+            CornerRadius = UiTokens.RadiusMd,
+            BorderThickness = new Thickness(1),
             Padding = new Thickness(16, 12, 16, 12), Margin = new Thickness(0, 0, 0, 10)
         };
+        Glass(form, "GlassBrush", "GlassBorderBrush");
         var fs = new StackPanel();
-        fs.Children.Add(new TextBlock { Text = "记录一笔豆包消耗", FontSize = 15.5, FontWeight = FontWeights.SemiBold });
+        fs.Children.Add(new TextBlock { Text = "记录一笔豆包消耗", FontSize = UiTokens.Subtitle, FontWeight = FontWeights.SemiBold });
         var fg = new Grid { Margin = new Thickness(0, 9, 0, 0) };
         fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(126) });
         fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
@@ -6302,7 +6447,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
 
         if (entries.Count == 0)
         {
-            children.Add(new TextBlock { Text = "还没有记录", FontSize = 13.5, Foreground = Brush("#8A97AD"), Margin = new Thickness(2, 6, 0, 0) });
+            children.Add(new TextBlock { Text = "还没有记录", FontSize = UiTokens.Body, Foreground = Brush("#8A97AD"), Margin = new Thickness(2, 6, 0, 0) });
         }
         else
         {
@@ -6311,21 +6456,22 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             {
                 var row = new Border
                 {
-                    Background = Brush("#B3FFFFFF"), CornerRadius = new CornerRadius(14),
-                    BorderBrush = Brush("#CCFFFFFF"), BorderThickness = new Thickness(1),
+                    CornerRadius = UiTokens.RadiusMd,
+                    BorderThickness = new Thickness(1),
                     Padding = new Thickness(16, 11, 16, 11), Margin = new Thickness(0, 0, 0, 8)
                 };
+                Glass(row, "GlassBrush", "GlassBorderBrush");
                 var g = new Grid();
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 var l = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-                l.Children.Add(new TextBlock { Text = e.TaskName, FontSize = 15.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-                l.Children.Add(new TextBlock { Text = e.DateText + (e.Note.Length > 0 ? " · " + e.Note : "") + " · 手动录入，按原值记录", FontSize = 12.5, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 4, 0, 0) });
+                l.Children.Add(new TextBlock { Text = e.TaskName, FontSize = UiTokens.Subtitle, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+                l.Children.Add(new TextBlock { Text = e.DateText + (e.Note.Length > 0 ? " · " + e.Note : "") + " · 手动录入，按原值记录", FontSize = UiTokens.Caption, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 4, 0, 0) });
                 Grid.SetColumn(l, 0); g.Children.Add(l);
                 var r = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                var amt = new TextBlock { Text = AiUsageMath.FormatCredit(e.Amount), FontSize = 20, FontWeight = FontWeights.Bold, Foreground = Brush("#2F6BFF"), VerticalAlignment = VerticalAlignment.Center };
+                var amt = new TextBlock { Text = AiUsageMath.FormatCredit(e.Amount), FontSize = UiTokens.TitleLarge, FontWeight = FontWeights.Bold, Foreground = Brush("#2F6BFF"), VerticalAlignment = VerticalAlignment.Center };
                 r.Children.Add(amt);
-                var unit = new TextBlock { Text = " 额度", FontSize = 12.5, Foreground = Brush("#7F8CA6"), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3) };
+                var unit = new TextBlock { Text = " 额度", FontSize = UiTokens.Caption, Foreground = Brush("#7F8CA6"), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3) };
                 r.Children.Add(unit);
                 var btnDel = new Button { Content = "删除", Padding = new Thickness(11, 5, 11, 5), Margin = new Thickness(12, 0, 0, 0) };
                 btnDel.SetResourceReference(Button.StyleProperty, "SmallGhostButton");
@@ -6344,7 +6490,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
                 row.Child = g;
                 children.Add(row);
             }
-            if (entries.Count > 30) children.Add(new TextBlock { Text = $"仅显示最近 30 条，共 {entries.Count} 条", FontSize = 12, Foreground = Brush("#8A97AD"), Margin = new Thickness(2, 2, 0, 0) });
+            if (entries.Count > 30) children.Add(new TextBlock { Text = $"仅显示最近 30 条，共 {entries.Count} 条", FontSize = UiTokens.Caption, Foreground = Brush("#8A97AD"), Margin = new Thickness(2, 2, 0, 0) });
         }
         return BuildUsageShell("豆包", "手动记账", "#E0558A", "#FFEAF2", "doubao",
             "没有公开接口，用明细记账", stats, note, children);
@@ -6355,7 +6501,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         var tb = new TextBox
         {
             Text = text,
-            FontSize = 14.5,
+            FontSize = UiTokens.Body,
             Padding = new Thickness(10, 7, 10, 7),
             Background = Brushes.White,
             Foreground = Brush("#17213A"),

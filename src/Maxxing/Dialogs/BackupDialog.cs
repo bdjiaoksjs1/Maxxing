@@ -51,7 +51,7 @@ public sealed class BackupDialog : Window
 
         var shell = new Border
         {
-            CornerRadius = new CornerRadius(22),
+            CornerRadius = UiTokens.RadiusXl,
             Background = new SolidColorBrush(Color.FromArgb(0xFC, 0xFB, 0xFD, 0xFF)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0x2F, 0x6B, 0xFF)),
             BorderThickness = new Thickness(1),
@@ -77,13 +77,13 @@ public sealed class BackupDialog : Window
         var titleStack = new StackPanel();
         titleStack.Children.Add(new TextBlock
         {
-            Text = "备份与恢复", FontSize = 19, FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x17, 0x21, 0x3A)),
+            Text = "备份与恢复", FontSize = UiTokens.Title, FontWeight = FontWeights.SemiBold,
+            Foreground = UiTokens.Rgb(0x17, 0x21, 0x3A),
         });
         titleStack.Children.Add(new TextBlock
         {
             Text = "把设置与本机数据打包成 zip，换电脑或重装前可一键带回",
-            FontSize = 11.5, Foreground = new SolidColorBrush(Color.FromRgb(0x8A, 0x97, 0xAD)),
+            FontSize = UiTokens.Micro, Foreground = UiTokens.Rgb(0x8A, 0x97, 0xAD),
             Margin = new Thickness(0, 4, 0, 0),
         });
         Grid.SetColumn(titleStack, 0);
@@ -91,9 +91,9 @@ public sealed class BackupDialog : Window
 
         var btnClose = new Button
         {
-            Content = "\uE711", FontFamily = IconFont, FontSize = 12, Width = 30, Height = 30,
+            Content = "\uE711", FontFamily = IconFont, FontSize = UiTokens.Caption, Width = 30, Height = 30,
             Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-            Foreground = new SolidColorBrush(Color.FromRgb(0x6F, 0x7E, 0x99)),
+            Foreground = UiTokens.Rgb(0x6F, 0x7E, 0x99),
             Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Top, ToolTip = "关闭",
         };
         btnClose.Click += (_, _) => Close();
@@ -103,14 +103,14 @@ public sealed class BackupDialog : Window
 
         body.Children.Add(new Border
         {
-            Margin = new Thickness(0, 16, 0, 0), CornerRadius = new CornerRadius(12),
-            Background = new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xFD)),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(0xDC, 0xE6, 0xF8)), BorderThickness = new Thickness(1),
+            Margin = new Thickness(0, 16, 0, 0), CornerRadius = UiTokens.RadiusMd,
+            Background = UiTokens.Rgb(0xF1, 0xF5, 0xFD),
+            BorderBrush = UiTokens.Rgb(0xDC, 0xE6, 0xF8), BorderThickness = new Thickness(1),
             Padding = new Thickness(14, 11, 14, 11),
             Child = new TextBlock
             {
                 Text = "备份内容：外观与功能设置、更新记录、桌面布局、使用时长、电量历史（含充电记录）。恢复时会覆盖这些数据，并先自动把当前数据存到数据目录的 backups 文件夹。",
-                FontSize = 13, Foreground = new SolidColorBrush(Color.FromRgb(0x45, 0x55, 0x7A)),
+                FontSize = UiTokens.Caption, Foreground = UiTokens.Rgb(0x45, 0x55, 0x7A),
                 TextWrapping = TextWrapping.Wrap, LineHeight = 21,
             },
         });
@@ -118,22 +118,22 @@ public sealed class BackupDialog : Window
         var chkCreds = new CheckBox
         {
             Content = "包含 AI 平台凭据（用备份口令加密，迁移到自己电脑时勾选）",
-            Margin = new Thickness(4, 16, 0, 0), FontSize = 13,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x3F, 0x4E, 0x6B)),
+            Margin = new Thickness(4, 16, 0, 0), FontSize = UiTokens.Caption,
+            Foreground = UiTokens.Rgb(0x3F, 0x4E, 0x6B),
             ToolTip = "不勾选时：备份不含任何 API Key / 令牌。勾选后需设置备份口令，恢复时必须输入同一口令才能解出凭据。",
         };
         body.Children.Add(chkCreds);
         body.Children.Add(new TextBlock
         {
             Text = "不勾选时备份不含任何 API Key / 令牌，可放心分享；勾选后凭据会用你设置的口令加密，忘记口令将无法恢复，请自行记牢。",
-            FontSize = 11.5, Foreground = new SolidColorBrush(Color.FromRgb(0x8A, 0x97, 0xAD)),
+            FontSize = UiTokens.Micro, Foreground = UiTokens.Rgb(0x8A, 0x97, 0xAD),
             Margin = new Thickness(26, 6, 0, 0), TextWrapping = TextWrapping.Wrap, LineHeight = 18,
         });
 
         // P2-7：上次备份时间 + 打开备份文件夹
         var lastText = new TextBlock
         {
-            FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(0x6B, 0x7C, 0x99)),
+            FontSize = UiTokens.Caption, Foreground = UiTokens.Rgb(0x6B, 0x7C, 0x99),
             Margin = new Thickness(4, 14, 0, 0), TextWrapping = TextWrapping.Wrap,
         };
         var meta = ReadMeta();
@@ -200,13 +200,14 @@ public sealed class BackupDialog : Window
             BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
             slide.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(180)));
         };
+        Motion.AttachCloseFade(this);
     }
 
     private static Button MakeLink(string text)
     {
         return new Button
         {
-            Content = text, FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(0x2F, 0x6B, 0xFF)),
+            Content = text, FontSize = UiTokens.Caption, Foreground = UiTokens.Rgb(0x2F, 0x6B, 0xFF),
             Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(4, 2, 4, 2), Cursor = Cursors.Hand,
         };
     }

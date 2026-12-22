@@ -53,7 +53,7 @@ public sealed class PeripheralCapsuleWindow : Window
 
         _shell = new Border
         {
-            CornerRadius = new CornerRadius(18),
+            CornerRadius = UiTokens.RadiusLg,
             BorderThickness = new Thickness(1),
             Padding = new Thickness(13, 6, 13, 6),
             Cursor = Cursors.Hand,

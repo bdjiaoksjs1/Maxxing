@@ -129,6 +129,70 @@ internal static class ProviderLogos
                 {
                     c.Children.Add(Stroke("M7.4 8L3.5 12l3.9 4M16.6 8l3.9 4-3.9 4M13.8 6l-3.6 12", 2.05));
                 }), 0.27);
+            case "xfyun":
+                return TileGradient(size, Color.FromRgb(0x1E, 0x6F, 0xFF), Color.FromRgb(0x4C, 0x9B, 0xFF), CanvasIcon(size * 0.66, c =>
+                {
+                    c.Children.Add(Stroke("M7 9v6M12 5.4v13.2M17 9v6", 2.2));
+                }), 0.27);
+            case "qiniu":
+                return TileGradient(size, Color.FromRgb(0x0A, 0x6C, 0xFF), Color.FromRgb(0x2D, 0x9B, 0xFF), CanvasIcon(size * 0.66, c =>
+                {
+                    c.Children.Add(Stroke("M6.4 7.6h11.2M14.8 7.6L10 18.4", 2.3));
+                }), 0.27);
+            case "unisound":
+                return TileGradient(size, Color.FromRgb(0x2B, 0x7D, 0xE9), Color.FromRgb(0x22, 0xC7, 0xE8), CanvasIcon(size * 0.68, c =>
+                {
+                    c.Children.Add(Stroke("M9 7.6a6.2 6.2 0 0 0 0 8.8M13.2 9.4a3.7 3.7 0 0 0 0 5.2", 2.1));
+                    c.Children.Add(Dot(16.4, 10.8, 2.6, 2.6, Brushes.White));
+                }), 0.27);
+            case "modelscope":
+                return TileGradient(size, Color.FromRgb(0x5B, 0x5F, 0xEF), Color.FromRgb(0x8E, 0x7B, 0xFF), CanvasIcon(size * 0.7, c =>
+                {
+                    c.Children.Add(Stroke("M4.8 9.2L12 5.2l7.2 4L12 13.2z", 1.9));
+                    c.Children.Add(Stroke("M6.8 12.4v3.6l5.2 2.9 5.2-2.9v-3.6", 1.9));
+                }), 0.27);
+            case "codearts":
+                return TileGradient(size, Color.FromRgb(0xC7, 0x29, 0x2B), Color.FromRgb(0xF0, 0x56, 0x4F), CanvasIcon(size * 0.66, c =>
+                {
+                    c.Children.Add(Stroke("M8.6 8.2L5 12l3.6 3.8M15.4 8.2L19 12l-3.6 3.8M13.4 6.6l-2.8 10.8", 2.0));
+                }), 0.27);
+            case "comate":
+                return TileGradient(size, Color.FromRgb(0x29, 0x32, 0xE1), Color.FromRgb(0x4E, 0x6B, 0xFF), CanvasIcon(size * 0.68, c =>
+                {
+                    c.Children.Add(Stroke("M16.6 8.4a6.2 6.2 0 1 0 0 7.2", 2.35));
+                }), 0.27);
+            case "qianfan":
+                return TileGradient(size, Color.FromRgb(0x24, 0x68, 0xF2), Color.FromRgb(0x56, 0xA8, 0xFF), CanvasIcon(size * 0.68, c =>
+                {
+                    c.Children.Add(Fill("M12.6 4.4l6 13.4h-6z", Brushes.White));
+                    c.Children.Add(Fill("M10.4 9.2L6 17.8h4.4z", new SolidColorBrush(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF))));
+                    c.Children.Add(Stroke("M4.6 19.2h14.8", 1.6, 0.9));
+                }), 0.27);
+            case "antling":
+                return TileGradient(size, Color.FromRgb(0x16, 0x77, 0xFF), Color.FromRgb(0x4A, 0xA6, 0xFF), CanvasIcon(size * 0.68, c =>
+                {
+                    c.Children.Add(Stroke("M7.4 6.6v11.2h10", 2.3));
+                    c.Children.Add(Dot(14.8, 6.8, 2.8, 2.8, Brushes.White));
+                }), 0.27);
+            case "antsk":
+                return TileGradient(size, Color.FromRgb(0x1A, 0x70, 0xFF), Color.FromRgb(0x00, 0xB8, 0xFF), CanvasIcon(size * 0.66, c =>
+                {
+                    c.Children.Add(Stroke("M6.2 7.2h11.6M12 7.2v11.2", 2.3));
+                    c.Children.Add(Dot(15.2, 14.2, 2.6, 2.6, Brushes.White));
+                }), 0.27);
+            case "siliconflow":
+                return TileGradient(size, Color.FromRgb(0x7C, 0x3A, 0xED), Color.FromRgb(0xC0, 0x44, 0xF0), CanvasIcon(size * 0.72, c =>
+                {
+                    c.Children.Add(Stroke("M5 9.4c2-2 4-2 6 0s4 2 6 0", 1.95));
+                    c.Children.Add(Stroke("M7 14.6c2-2 4-2 6 0s4 2 6 0", 1.95, 0.9));
+                }), 0.27);
+            case "tokenhub":
+                return TileGradient(size, Color.FromRgb(0x00, 0x6E, 0xFF), Color.FromRgb(0x00, 0xC2, 0xFF), CanvasIcon(size * 0.68, c =>
+                {
+                    c.Children.Add(Stroke("M12 4.8v4M12 15.2v4M4.8 12h4M15.2 12h4", 1.9));
+                    c.Children.Add(Dot(8.4, 8.4, 7.2, 7.2, Brushes.Transparent, 1.95, Brushes.White));
+                    c.Children.Add(Dot(10.2, 10.2, 3.6, 3.6, Brushes.White));
+                }), 0.27);
             default:
                 return new Image
                 {

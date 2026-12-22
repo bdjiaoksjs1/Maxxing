@@ -38,7 +38,7 @@ public sealed class OccupancyToastWindow : Window
 
         var icon = new Border
         {
-            Width = 40, Height = 40, CornerRadius = new CornerRadius(12),
+            Width = 40, Height = 40, CornerRadius = UiTokens.RadiusMd,
             Background = new SolidColorBrush(Color.FromArgb(46, 255, 196, 92)),
             Child = new TextBlock
             {
@@ -69,7 +69,7 @@ public sealed class OccupancyToastWindow : Window
         {
             chips.Children.Add(new Border
             {
-                CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255)),
+                CornerRadius = UiTokens.RadiusSm, Background = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255)),
                 Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 0, 6, 6),
                 Child = new TextBlock { Text = n, FontSize = 11.5, Foreground = new SolidColorBrush(Color.FromRgb(209, 219, 236)) }
             });
@@ -100,7 +100,7 @@ public sealed class OccupancyToastWindow : Window
 
         Content = new Border
         {
-            CornerRadius = new CornerRadius(18),
+            CornerRadius = UiTokens.RadiusLg,
             Background = new SolidColorBrush(Color.FromArgb(246, 24, 29, 42)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(52, 255, 255, 255)),
             BorderThickness = new Thickness(1),
@@ -136,7 +136,7 @@ public sealed class OccupancyToastWindow : Window
     private static ControlTemplate BuildTemplate(Brush background, Thickness padding)
     {
         var border = new FrameworkElementFactory(typeof(Border));
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(9));
+        border.SetValue(Border.CornerRadiusProperty, UiTokens.RadiusSm);
         border.SetValue(Border.BackgroundProperty, background);
         border.SetValue(Border.PaddingProperty, padding);
         var presenter = new FrameworkElementFactory(typeof(ContentPresenter));

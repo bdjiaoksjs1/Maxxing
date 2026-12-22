@@ -53,8 +53,8 @@ public sealed class BatteryHistoryWindow : Window
         var root = new Border
         {
             Margin = new Thickness(16),
-            CornerRadius = new CornerRadius(22),
-            Background = new SolidColorBrush(Color.FromRgb(246, 248, 253)),
+            CornerRadius = UiTokens.RadiusXl,
+            Background = UiTokens.Rgb(246, 248, 253),
             BorderBrush = new SolidColorBrush(Color.FromArgb(120, 255, 255, 255)),
             BorderThickness = new Thickness(1),
             Effect = new DropShadowEffect { BlurRadius = 30, ShadowDepth = 0, Opacity = 0.28, Color = Color.FromRgb(10, 20, 40) },
@@ -74,20 +74,20 @@ public sealed class BatteryHistoryWindow : Window
         var look = MainWindow.KindLookFor(device.Kind);
         var badge = new Border
         {
-            Width = 46, Height = 46, CornerRadius = new CornerRadius(14),
+            Width = 46, Height = 46, CornerRadius = UiTokens.RadiusMd,
             Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(look.Tint)),
             Child = MainWindow.KindGlyph(device.Kind, (Color)ColorConverter.ConvertFromString(look.Ink)),
         };
         head.Children.Add(badge);
         var titles = new StackPanel { Margin = new Thickness(13, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        titles.Children.Add(new TextBlock { Text = device.Title, FontSize = 19, FontWeight = FontWeights.SemiBold, Foreground = Hex("#1B2438") });
+        titles.Children.Add(new TextBlock { Text = device.Title, FontSize = UiTokens.Title, FontWeight = FontWeights.SemiBold, Foreground = Hex("#1B2438") });
         string sub = $"{device.KindLabel} · {device.StatusLabel}" + (device.SourceLine.Length > 0 ? " · " + device.SourceLine : "") + (brand != null && brand.Key != "other" ? " · " + brand.Name : "");
-        titles.Children.Add(new TextBlock { Text = sub, FontSize = 12.5, Foreground = Hex("#7F8CA6"), Margin = new Thickness(0, 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+        titles.Children.Add(new TextBlock { Text = sub, FontSize = UiTokens.Caption, Foreground = Hex("#7F8CA6"), Margin = new Thickness(0, 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
         Grid.SetColumn(titles, 1);
         head.Children.Add(titles);
         var close = new Button
         {
-            Content = "\uE8BB", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13, Width = 34, Height = 34,
+            Content = "\uE8BB", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = UiTokens.Caption, Width = 34, Height = 34,
             Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Hex("#5F6E8C"), Cursor = Cursors.Hand,
             ToolTip = "关闭",
         };
@@ -107,7 +107,7 @@ public sealed class BatteryHistoryWindow : Window
         var hint = new TextBlock
         {
             Text = "浅绿色底为充电时段 · 虚线是按当前速度推算的剩余续航 · 暂停/休眠超过 12 小时断开不连线 · 悬停圆点看单点数值",
-            FontSize = 12, Foreground = Hex("#8A97AD"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0),
+            FontSize = UiTokens.Caption, Foreground = Hex("#8A97AD"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 640,
         };
         rangeBar.Children.Add(hint);
@@ -120,13 +120,13 @@ public sealed class BatteryHistoryWindow : Window
 
         _chartHost = new Border
         {
-            CornerRadius = new CornerRadius(16), Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.FromArgb(22, 30, 50, 90)),
+            CornerRadius = UiTokens.RadiusLg, Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.FromArgb(22, 30, 50, 90)),
             BorderThickness = new Thickness(1), Padding = new Thickness(14, 12, 14, 8),
         };
         var chartGrid = new Grid { Height = 228 };
         _chart.ClipToBounds = true;
         chartGrid.Children.Add(_chart);
-        _chartEmpty.FontSize = 13; _chartEmpty.Foreground = Hex("#8A97AD");
+        _chartEmpty.FontSize = UiTokens.Caption; _chartEmpty.Foreground = Hex("#8A97AD");
         _chartEmpty.HorizontalAlignment = HorizontalAlignment.Center; _chartEmpty.VerticalAlignment = VerticalAlignment.Center;
         _chartEmpty.TextAlignment = TextAlignment.Center;
         chartGrid.Children.Add(_chartEmpty);
@@ -134,7 +134,7 @@ public sealed class BatteryHistoryWindow : Window
         _chart.SizeChanged += (_, _) => RedrawChart();
         bodyStack.Children.Add(_chartHost);
 
-        _statLine.FontSize = 13; _statLine.Foreground = Hex("#4E5D7A"); _statLine.Margin = new Thickness(4, 10, 0, 0);
+        _statLine.FontSize = UiTokens.Caption; _statLine.Foreground = Hex("#4E5D7A"); _statLine.Margin = new Thickness(4, 10, 0, 0);
         _statLine.TextWrapping = TextWrapping.Wrap;
         bodyStack.Children.Add(_statLine);
 
@@ -143,7 +143,7 @@ public sealed class BatteryHistoryWindow : Window
         bodyStack.Children.Add(_metricsPanel);
 
         // 充电记录
-        var sessTitle = new TextBlock { Text = "充电记录", FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Hex("#1B2438"), Margin = new Thickness(2, 18, 0, 8) };
+        var sessTitle = new TextBlock { Text = "充电记录", FontSize = UiTokens.Subtitle, FontWeight = FontWeights.SemiBold, Foreground = Hex("#1B2438"), Margin = new Thickness(2, 18, 0, 8) };
         bodyStack.Children.Add(sessTitle);
         _sessionPanel.Margin = new Thickness(0, 0, 0, 8);
         bodyStack.Children.Add(_sessionPanel);
@@ -157,7 +157,7 @@ public sealed class BatteryHistoryWindow : Window
         foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         foot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var clear = new Button { Content = "清除这台设备的历史", Padding = new Thickness(14, 8, 14, 8), FontSize = 13, Cursor = Cursors.Hand };
+        var clear = new Button { Content = "清除这台设备的历史", Padding = new Thickness(14, 8, 14, 8), FontSize = UiTokens.Caption, Cursor = Cursors.Hand };
         StyleGhost(clear, "#C93B48", "#FDECEE");
         clear.Click += (_, _) =>
         {
@@ -172,7 +172,7 @@ public sealed class BatteryHistoryWindow : Window
         // 每设备低电提醒（按设备单独覆盖）：跟随全局 / 关闭 / 5–40%。
         StyleGhost(_alertBtn, "#1E52D6", "#E8F0FF");
         _alertBtn.Padding = new Thickness(12, 8, 12, 8);
-        _alertBtn.FontSize = 13;
+        _alertBtn.FontSize = UiTokens.Caption;
         _alertBtn.Cursor = Cursors.Hand;
         _alertBtn.Margin = new Thickness(14, 0, 0, 0);
         _alertBtn.HorizontalAlignment = HorizontalAlignment.Left;
@@ -180,7 +180,7 @@ public sealed class BatteryHistoryWindow : Window
         UpdateAlertButtonText();
         Grid.SetColumn(_alertBtn, 1);
         foot.Children.Add(_alertBtn);
-        var ok = new Button { Content = "关闭", Padding = new Thickness(22, 8, 22, 8), FontSize = 13, Cursor = Cursors.Hand, Foreground = Brushes.White, Background = new SolidColorBrush(LineColor), BorderThickness = new Thickness(0) };
+        var ok = new Button { Content = "关闭", Padding = new Thickness(22, 8, 22, 8), FontSize = UiTokens.Caption, Cursor = Cursors.Hand, Foreground = Brushes.White, Background = new SolidColorBrush(LineColor), BorderThickness = new Thickness(0) };
         StylePrimary(ok);
         ok.Click += (_, _) => Close();
         Grid.SetColumn(ok, 2);
@@ -193,7 +193,7 @@ public sealed class BatteryHistoryWindow : Window
         Render();
     }
 
-    private static SolidColorBrush Hex(string hex) => (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+    private static SolidColorBrush Hex(string hex) => UiTokens.Hex(hex);
 
     private void UpdateAlertButtonText()
     {
@@ -214,9 +214,9 @@ public sealed class BatteryHistoryWindow : Window
             var btn = new Button
             {
                 Content = text, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(14, 8, 24, 8),
-                FontSize = 13.5, Cursor = Cursors.Hand, BorderThickness = new Thickness(0),
-                Background = on ? new SolidColorBrush(Color.FromRgb(232, 240, 255)) : Brushes.Transparent,
-                Foreground = on ? new SolidColorBrush(Color.FromRgb(30, 82, 214)) : new SolidColorBrush(Color.FromRgb(51, 65, 94)),
+                FontSize = UiTokens.Body, Cursor = Cursors.Hand, BorderThickness = new Thickness(0),
+                Background = on ? UiTokens.Rgb(232, 240, 255) : Brushes.Transparent,
+                Foreground = on ? UiTokens.Rgb(30, 82, 214) : UiTokens.Rgb(51, 65, 94),
                 FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal,
             };
             int picked = val;
@@ -235,7 +235,7 @@ public sealed class BatteryHistoryWindow : Window
             AllowsTransparency = true, VerticalOffset = -6,
             Child = new Border
             {
-                Background = Brushes.White, CornerRadius = new CornerRadius(14), Padding = new Thickness(6),
+                Background = Brushes.White, CornerRadius = UiTokens.RadiusMd, Padding = new Thickness(6),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(30, 30, 50, 90)), BorderThickness = new Thickness(1),
                 Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 2, Opacity = 0.18, Color = Color.FromRgb(20, 30, 60) },
                 Child = new ScrollViewer { MaxHeight = 350, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = panel },
@@ -250,7 +250,7 @@ public sealed class BatteryHistoryWindow : Window
     {
         var btn = new Button
         {
-            Content = text, FontSize = 13, FontWeight = FontWeights.SemiBold, Padding = new Thickness(14, 6, 14, 6),
+            Content = text, FontSize = UiTokens.Caption, FontWeight = FontWeights.SemiBold, Padding = new Thickness(14, 6, 14, 6),
             Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand, Tag = hours,
         };
         btn.Click += (_, _) =>
@@ -267,7 +267,7 @@ public sealed class BatteryHistoryWindow : Window
     {
         var tpl = new ControlTemplate(typeof(Button));
         var border = new FrameworkElementFactory(typeof(Border));
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
+        border.SetValue(Border.CornerRadiusProperty, UiTokens.RadiusMd);
         border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
         border.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Button.BorderBrushProperty));
         border.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Button.BorderThicknessProperty));
@@ -286,8 +286,8 @@ public sealed class BatteryHistoryWindow : Window
         b.Background = Brushes.Transparent;
         b.BorderThickness = new Thickness(0);
         var tpl = new ControlTemplate(typeof(Button));
-        var border = new FrameworkElementFactory(typeof(Border));
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
+        var border = new FrameworkElementFactory(typeof(Border)) { Name = "bd" };
+        border.SetValue(Border.CornerRadiusProperty, UiTokens.RadiusMd);
         border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
         border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Button.PaddingProperty));
         var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
@@ -295,6 +295,10 @@ public sealed class BatteryHistoryWindow : Window
         presenter.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
         border.AppendChild(presenter);
         tpl.VisualTree = border;
+        // hoverBg 之前只传进来没用上，悬停没有反馈；这里补上悬停底色
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Border.BackgroundProperty, Hex(hoverBg)) { TargetName = "bd" });
+        tpl.Triggers.Add(hover);
         b.Template = tpl;
     }
     private void StyleRangeButtons()
@@ -352,7 +356,7 @@ public sealed class BatteryHistoryWindow : Window
         _sessionPanel.Children.Clear();
         if (_device.ChargeSessions.Count == 0)
         {
-            _sessionPanel.Children.Add(new TextBlock { Text = "还没有充电记录。设备连着、醒着并从充电开始充到拔线，时间满 1 分钟后会记一条。", FontSize = 12.5, Foreground = Hex("#8A97AD"), TextWrapping = TextWrapping.Wrap });
+            _sessionPanel.Children.Add(new TextBlock { Text = "还没有充电记录。设备连着、醒着并从充电开始充到拔线，时间满 1 分钟后会记一条。", FontSize = UiTokens.Caption, Foreground = Hex("#8A97AD"), TextWrapping = TextWrapping.Wrap });
         }
         else
         {
@@ -360,7 +364,7 @@ public sealed class BatteryHistoryWindow : Window
             {
                 var row = new Border
                 {
-                    CornerRadius = new CornerRadius(12), Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.FromArgb(20, 30, 50, 90)),
+                    CornerRadius = UiTokens.RadiusMd, Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.FromArgb(20, 30, 50, 90)),
                     BorderThickness = new Thickness(1), Padding = new Thickness(14, 9, 14, 9), Margin = new Thickness(0, 0, 0, 6),
                 };
                 var g = new Grid();
@@ -369,12 +373,12 @@ public sealed class BatteryHistoryWindow : Window
                 g.Children.Add(new TextBlock
                 {
                     Text = $"{s.StartPercent}% → {s.EndPercent}% · {BatteryInsights.ChargeOutcomeLabel(s)} · {s.StartLocal:MM-dd HH:mm} 开始",
-                    FontSize = 13, Foreground = Hex("#33415E"), VerticalAlignment = VerticalAlignment.Center,
+                    FontSize = UiTokens.Caption, Foreground = Hex("#33415E"), VerticalAlignment = VerticalAlignment.Center,
                 });
                 var dur = new TextBlock
                 {
                     Text = s.DurationMinutes >= 60 ? $"{(s.DurationMinutes / 60)} 小时 {s.DurationMinutes % 60} 分钟" : $"{Math.Max(1, s.DurationMinutes)} 分钟",
-                    FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(ChargeColor), VerticalAlignment = VerticalAlignment.Center,
+                    FontSize = UiTokens.Caption, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(ChargeColor), VerticalAlignment = VerticalAlignment.Center,
                 };
                 Grid.SetColumn(dur, 1);
                 g.Children.Add(dur);
@@ -388,12 +392,12 @@ public sealed class BatteryHistoryWindow : Window
     {
         var b = new Border
         {
-            CornerRadius = new CornerRadius(12), Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.FromArgb(20, 30, 50, 90)),
+            CornerRadius = UiTokens.RadiusMd, Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.FromArgb(20, 30, 50, 90)),
             BorderThickness = new Thickness(1), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 0, 8, 0), MaxWidth = 250,
         };
         var sp = new StackPanel();
-        sp.Children.Add(new TextBlock { Text = label, FontSize = 11.5, Foreground = Hex("#8A97AD") });
-        sp.Children.Add(new TextBlock { Text = value, FontSize = 12.5, Foreground = Hex("#33415E"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+        sp.Children.Add(new TextBlock { Text = label, FontSize = UiTokens.Micro, Foreground = Hex("#8A97AD") });
+        sp.Children.Add(new TextBlock { Text = value, FontSize = UiTokens.Caption, Foreground = Hex("#33415E"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
         b.Child = sp;
         _metricsPanel.Children.Add(b);
     }
@@ -417,14 +421,14 @@ public sealed class BatteryHistoryWindow : Window
         const double left = 42, right = 14, top = 10, bottom = 24;
         double pw = w - left - right, ph = h - top - bottom;
         var guide = new SolidColorBrush(Color.FromArgb(24, 30, 50, 90));
-        var labelBrush = new SolidColorBrush(Color.FromRgb(138, 151, 173));
+        var labelBrush = UiTokens.Rgb(138, 151, 173);
 
         // 纵轴 0/25/50/75/100
         for (int i = 0; i <= 4; i++)
         {
             double y = top + ph * (1 - i / 4.0);
             _chart.Children.Add(new Line { X1 = left, Y1 = y, X2 = w - right, Y2 = y, Stroke = guide, StrokeThickness = 1 });
-            var tb = new TextBlock { Text = (i * 25) + "%", FontSize = 11, Foreground = labelBrush };
+            var tb = new TextBlock { Text = (i * 25) + "%", FontSize = UiTokens.Micro, Foreground = labelBrush };
             tb.Measure(new Size(100, 40));
             Canvas.SetLeft(tb, left - tb.DesiredSize.Width - 6);
             Canvas.SetTop(tb, y - tb.DesiredSize.Height / 2);
@@ -465,7 +469,7 @@ public sealed class BatteryHistoryWindow : Window
             });
             if (w - right - xNow > 100)
             {
-                var tag = new TextBlock { Text = "按当前耗电速度推算", FontSize = 11, Foreground = labelBrush };
+                var tag = new TextBlock { Text = "按当前耗电速度推算", FontSize = UiTokens.Micro, Foreground = labelBrush };
                 Canvas.SetLeft(tag, xNow + 8); Canvas.SetTop(tag, top + 3);
                 _chart.Children.Add(tag);
             }
@@ -577,7 +581,7 @@ public sealed class BatteryHistoryWindow : Window
         }
         foreach (var (frac, text) in ticks)
         {
-            var tb = new TextBlock { Text = text, FontSize = 11, Foreground = labelBrush };
+            var tb = new TextBlock { Text = text, FontSize = UiTokens.Micro, Foreground = labelBrush };
             tb.Measure(new Size(200, 40));
             double x = left + frac * pw;
             double tx = frac <= 0.001 ? x : frac >= 0.999 ? x - tb.DesiredSize.Width : x - tb.DesiredSize.Width / 2;

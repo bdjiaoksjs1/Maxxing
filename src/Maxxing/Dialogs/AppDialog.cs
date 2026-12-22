@@ -85,7 +85,7 @@ public static class AppDialog
 
         var shell = new Border
         {
-            CornerRadius = new CornerRadius(20),
+            CornerRadius = UiTokens.RadiusXl,
             Background = new SolidColorBrush(Color.FromArgb(0xFC, 0xFB, 0xFD, 0xFF)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x2E, 0x2F, 0x6B, 0xFF)),
             BorderThickness = new Thickness(1),
@@ -112,14 +112,14 @@ public static class AppDialog
         {
             Width = 40,
             Height = 40,
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = UiTokens.RadiusMd,
             Background = new SolidColorBrush(style.Soft),
             VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock
             {
                 Text = style.Glyph,
                 FontFamily = IconFont,
-                FontSize = 17,
+                FontSize = UiTokens.Title,
                 Foreground = accent,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -130,9 +130,9 @@ public static class AppDialog
         var titleText = new TextBlock
         {
             Text = title,
-            FontSize = 18,
+            FontSize = UiTokens.Title,
             FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x17, 0x21, 0x3A)),
+            Foreground = UiTokens.Rgb(0x17, 0x21, 0x3A),
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(14, 0, 12, 0),
             TextWrapping = TextWrapping.Wrap,
@@ -142,13 +142,13 @@ public static class AppDialog
 
         var close = new Button
         {
-            Content = new TextBlock { Text = "\uE711", FontFamily = IconFont, FontSize = 11 },
+            Content = new TextBlock { Text = "\uE711", FontFamily = IconFont, FontSize = UiTokens.Micro },
             Width = 30,
             Height = 30,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x8A, 0x97, 0xB0)),
+            Foreground = UiTokens.Rgb(0x8A, 0x97, 0xB0),
             Cursor = Cursors.Hand,
             ToolTip = "关闭",
-            Template = ButtonTemplate("#00FFFFFF", "#EEF2F9", "#E2E8F3"),
+            Template = ButtonTemplate("#00FFFFFF", "FillHoverBrush", "FillSubtleBrush"),
             VerticalAlignment = VerticalAlignment.Top,
         };
         close.Click += (_, _) => win.Close();
@@ -160,8 +160,8 @@ public static class AppDialog
         body.Children.Add(new TextBlock
         {
             Text = message,
-            FontSize = 14.5,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x4E, 0x5D, 0x7A)),
+            FontSize = UiTokens.Body,
+            Foreground = UiTokens.Rgb(0x4E, 0x5D, 0x7A),
             TextWrapping = TextWrapping.Wrap,
             LineHeight = 24,
             Margin = new Thickness(0, 16, 0, 0),
@@ -183,13 +183,13 @@ public static class AppDialog
             var cancel = new Button
             {
                 Content = cancelText ?? "取消",
-                FontSize = 14,
+                FontSize = UiTokens.Body,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(Color.FromRgb(0x43, 0x52, 0x6F)),
+                Foreground = UiTokens.Rgb(0x43, 0x52, 0x6F),
                 Padding = new Thickness(20, 9, 20, 9),
                 BorderThickness = new Thickness(0),
                 Cursor = Cursors.Hand,
-                Template = ButtonTemplate("#EFF3FA", "#E6ECF6", "#DCE4F2"),
+                Template = ButtonTemplate("FillHoverBrush", "FillSubtleBrush", "StrokeBrush"),
                 Margin = new Thickness(0, 0, 10, 0),
             };
             cancel.Click += (_, _) => win.Close();
@@ -223,6 +223,7 @@ public static class AppDialog
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
             });
         };
+        Motion.AttachCloseFade(win);
 
         win.PreviewKeyDown += (_, e) =>
         {
@@ -246,13 +247,13 @@ public static class AppDialog
         var button = new Button
         {
             Content = text,
-            FontSize = 14,
+            FontSize = UiTokens.Body,
             FontWeight = FontWeights.SemiBold,
             Foreground = Brushes.White,
             Padding = new Thickness(20, 9, 20, 9),
             BorderThickness = new Thickness(0),
             Cursor = Cursors.Hand,
-            Template = ButtonTemplate("#2F6BFF", "#1F5BF2", "#1A4FD9"),
+            Template = ButtonTemplate("BrandBrush", "BrandHoverBrush", "BrandPressedBrush"),
         };
         button.Click += (_, _) =>
         {
@@ -264,17 +265,19 @@ public static class AppDialog
 
     private static ControlTemplate ButtonTemplate(string background, string hover, string pressed)
     {
+        // 参数既可以是色值字面量（#RRGGBB），也可以是 App.xaml 的 Token 键
+        static string Resolve(string value) => value.StartsWith("#") ? value : $"{{DynamicResource {value}}}";
         var xaml = $$"""
             <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
-              <Border x:Name="bd" CornerRadius="11" Background="{{background}}" Padding="{TemplateBinding Padding}">
+              <Border x:Name="bd" CornerRadius="11" Background="{{Resolve(background)}}" Padding="{TemplateBinding Padding}">
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Border>
               <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                  <Setter TargetName="bd" Property="Background" Value="{{hover}}"/>
+                  <Setter TargetName="bd" Property="Background" Value="{{Resolve(hover)}}"/>
                 </Trigger>
                 <Trigger Property="IsPressed" Value="True">
-                  <Setter TargetName="bd" Property="Background" Value="{{pressed}}"/>
+                  <Setter TargetName="bd" Property="Background" Value="{{Resolve(pressed)}}"/>
                 </Trigger>
               </ControlTemplate.Triggers>
             </ControlTemplate>

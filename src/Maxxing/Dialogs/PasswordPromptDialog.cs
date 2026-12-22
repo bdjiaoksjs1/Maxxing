@@ -34,7 +34,7 @@ public sealed class PasswordPromptDialog : Window
 
         var shell = new Border
         {
-            CornerRadius = new CornerRadius(20),
+            CornerRadius = UiTokens.RadiusXl,
             Background = new SolidColorBrush(Color.FromArgb(0xFC, 0xFB, 0xFD, 0xFF)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0x2F, 0x6B, 0xFF)),
             BorderThickness = new Thickness(1),
@@ -46,12 +46,12 @@ public sealed class PasswordPromptDialog : Window
         var head = new Grid();
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        head.Children.Add(new TextBlock { Text = title, FontSize = 18, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(0x17, 0x21, 0x3A)) });
+        head.Children.Add(new TextBlock { Text = title, FontSize = UiTokens.Title, FontWeight = FontWeights.SemiBold, Foreground = UiTokens.Rgb(0x17, 0x21, 0x3A) });
         var btnClose = new Button
         {
-            Content = "\uE711", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 12, Width = 30, Height = 30,
+            Content = "\uE711", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = UiTokens.Caption, Width = 30, Height = 30,
             Background = Brushes.Transparent, BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x6F, 0x7E, 0x99)), ToolTip = "关闭",
+            Foreground = UiTokens.Rgb(0x6F, 0x7E, 0x99), ToolTip = "关闭",
         };
         btnClose.Click += (_, _) => { DialogResult = false; };
         Grid.SetColumn(btnClose, 1);
@@ -60,22 +60,22 @@ public sealed class PasswordPromptDialog : Window
 
         body.Children.Add(new TextBlock
         {
-            Text = message, FontSize = 13, Foreground = new SolidColorBrush(Color.FromRgb(0x45, 0x55, 0x7A)),
+            Text = message, FontSize = UiTokens.Caption, Foreground = UiTokens.Rgb(0x45, 0x55, 0x7A),
             TextWrapping = TextWrapping.Wrap, LineHeight = 21, Margin = new Thickness(0, 12, 0, 0),
         });
 
-        body.Children.Add(new TextBlock { Text = requireConfirm ? "设置备份口令（至少 6 位）" : "备份口令", FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(0x3F, 0x4E, 0x6B)), Margin = new Thickness(0, 14, 0, 6) });
+        body.Children.Add(new TextBlock { Text = requireConfirm ? "设置备份口令（至少 6 位）" : "备份口令", FontSize = UiTokens.Caption, FontWeight = FontWeights.SemiBold, Foreground = UiTokens.Rgb(0x3F, 0x4E, 0x6B), Margin = new Thickness(0, 14, 0, 6) });
         _pwd = MakeBox();
         body.Children.Add(_pwd);
 
         if (requireConfirm)
         {
-            body.Children.Add(new TextBlock { Text = "再输入一次确认", FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(0x3F, 0x4E, 0x6B)), Margin = new Thickness(0, 10, 0, 6) });
+            body.Children.Add(new TextBlock { Text = "再输入一次确认", FontSize = UiTokens.Caption, FontWeight = FontWeights.SemiBold, Foreground = UiTokens.Rgb(0x3F, 0x4E, 0x6B), Margin = new Thickness(0, 10, 0, 6) });
             _confirm = MakeBox();
             body.Children.Add(_confirm);
         }
 
-        _error = new TextBlock { Foreground = new SolidColorBrush(Color.FromRgb(0xC9, 0x3B, 0x48)), FontSize = 12.5, Margin = new Thickness(2, 8, 0, 0), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        _error = new TextBlock { Foreground = UiTokens.Rgb(0xC9, 0x3B, 0x48), FontSize = UiTokens.Caption, Margin = new Thickness(2, 8, 0, 0), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         body.Children.Add(_error);
 
         var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
@@ -95,13 +95,14 @@ public sealed class PasswordPromptDialog : Window
             BringIntoView();
             Keyboard.Focus(_pwd);
         };
+        Motion.AttachCloseFade(this);
     }
 
     private static PasswordBox MakeBox() => new()
     {
-        FontSize = 14, Padding = new Thickness(11, 9, 11, 9), Height = 40, MaxLength = 256,
-        Background = Brushes.White, Foreground = new SolidColorBrush(Color.FromRgb(0x17, 0x21, 0x3A)),
-        BorderBrush = new SolidColorBrush(Color.FromRgb(0xC9, 0xD5, 0xEA)), BorderThickness = new Thickness(1),
+        FontSize = UiTokens.Body, Padding = new Thickness(11, 9, 11, 9), Height = 40, MaxLength = 256,
+        Background = Brushes.White, Foreground = UiTokens.Rgb(0x17, 0x21, 0x3A),
+        BorderBrush = UiTokens.Rgb(0xC9, 0xD5, 0xEA), BorderThickness = new Thickness(1),
         VerticalContentAlignment = VerticalAlignment.Center,
     };
 

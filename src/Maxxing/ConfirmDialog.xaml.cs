@@ -17,6 +17,9 @@ public partial class ConfirmDialog : Window
             BtnOk.Background = new SolidColorBrush(Color.FromRgb(0xE5, 0x48, 0x4D));
             BtnOk.Foreground = Brushes.White;
         }
+        // 旧版确认框原本没有进场动画，与其它弹窗不一致；这里补上淡入与退出淡出
+        Loaded += (_, _) => BeginAnimation(OpacityProperty, Motion.FromTo(0, 1, Motion.Fast));
+        Motion.AttachCloseFade(this);
     }
 
     private void Ok_Click(object sender, RoutedEventArgs e) => DialogResult = true;

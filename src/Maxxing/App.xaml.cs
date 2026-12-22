@@ -3,6 +3,8 @@ using System.IO.Compression;
 using System.Text.Json;
 using System.Threading;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Input;
 using Maxxing.Models;
 using Maxxing.Services;
@@ -45,6 +47,18 @@ public partial class App : Application
         if (e.Args.Any(a => a == "--usage-ui-test"))
         {
             await RunUsageUiTestAsync(e.Args);
+            Shutdown(0);
+            return;
+        }
+        if (e.Args.Any(a => a == "--quota-ui-test"))
+        {
+            await RunQuotaUiTestAsync(e.Args);
+            Shutdown(0);
+            return;
+        }
+        if (e.Args.Any(a => a == "--interactions-ui-test"))
+        {
+            await RunInteractionsUiTestAsync(e.Args);
             Shutdown(0);
             return;
         }
@@ -1041,6 +1055,8 @@ public partial class App : Application
             && Maxxing.MainWindow.ShortcutActionFor(Key.D0, ModifierKeys.Control) == "PageSettings");
         Check("快捷键：Ctrl+Alt+数字 不抢桌面布局全局热键", Maxxing.MainWindow.ShortcutActionFor(Key.D2, ModifierKeys.Control | ModifierKeys.Alt) == null);
         Check("快捷键：F1 打开快捷键说明", Maxxing.MainWindow.ShortcutActionFor(Key.F1, ModifierKeys.None) == "shortcuts");
+        Check("快捷键：Ctrl+K 打开快速指令面板", Maxxing.MainWindow.ShortcutActionFor(Key.K, ModifierKeys.Control) == "command"
+            && Maxxing.MainWindow.ShortcutActionFor(Key.K, ModifierKeys.Control | ModifierKeys.Alt) == null);
         Check("快捷键：Ctrl+T 打开待办记事，Ctrl+Alt+T 不抢占",
             Maxxing.MainWindow.ShortcutActionFor(Key.T, ModifierKeys.Control) == "PageTodo"
             && Maxxing.MainWindow.ShortcutActionFor(Key.T, ModifierKeys.Control | ModifierKeys.Alt) == null);
@@ -1295,6 +1311,46 @@ public partial class App : Application
             try { if (Directory.Exists(todoTmp)) Directory.Delete(todoTmp, true); } catch { }
         }
 
+        // --- 交互增强：快速指令检索与今日待办进度 ---
+        var cmdSeeds = new List<PaletteCommand>
+        {
+            new("settings", "设置", "外观与启动选项", "\uE713", "setting preferences appearance 外观 启动"),
+            new("battery", "外设电量", "查看键盘鼠标耳机剩余电量", "\uE83F", "battery device mouse keyboard 鼠标 键盘 耳机"),
+            new("rescan", "重新扫描", "核对本机版本与 winget 清单", "\uE72C", "rescan refresh scan update 刷新 检查 更新"),
+        };
+        Check("指令面板：空关键词保持全部条目且顺序不变",
+            CommandSearch.Filter(cmdSeeds, "  ", c => c.Title, c => c.Keywords).Count == 3);
+        Check("指令面板：中文标题优先、英文关键词可搜",
+            CommandSearch.Filter(cmdSeeds, "电量", c => c.Title, c => c.Keywords).FirstOrDefault()?.Id == "battery"
+            && CommandSearch.Filter(cmdSeeds, "battery", c => c.Title, c => c.Keywords).FirstOrDefault()?.Id == "battery"
+            && CommandSearch.Filter(cmdSeeds, "设置", c => c.Title, c => c.Keywords).FirstOrDefault()?.Id == "settings");
+        Check("指令面板：按顺序的子序列也能命中，乱序不命中",
+            CommandSearch.Score("stg", "设置", "setting preferences") >= 0
+            && CommandSearch.Score("zzz", "设置", "setting preferences") < 0
+            && CommandSearch.Filter(cmdSeeds, "zzz", c => c.Title, c => c.Keywords).Count == 0
+            && CommandSearch.Score("todo", "AI 额度", "ai quota token usage 额度 token 豆包 deepseek codex gemini") < 0);
+
+        var rhythmNow = new DateTime(2026, 12, 22, 16, 0, 0);
+        var rhythmData = TodoData.CreateDefault();
+        rhythmData.Items.AddRange(new[]
+        {
+            new TodoItem { Id = "t1", Title = "今天到期未完成", DueAt = rhythmNow.Date, CompletedAt = null },
+            new TodoItem { Id = "t2", Title = "今天已完成", DueAt = rhythmNow.Date, CompletedAt = rhythmNow.AddHours(-1) },
+            new TodoItem { Id = "t3", Title = "逾期未完成", DueAt = rhythmNow.Date.AddDays(-1), CompletedAt = null },
+            new TodoItem { Id = "t4", Title = "昨天已完成", DueAt = rhythmNow.Date.AddDays(-1), CompletedAt = rhythmNow.AddDays(-1) },
+            new TodoItem { Id = "t5", Title = "明天到期", DueAt = rhythmNow.Date.AddDays(1), CompletedAt = null },
+        });
+        var rhythmSnap = TodoRhythm.TodayProgress(rhythmData, rhythmNow);
+        Check("待办今日进度：只统计今日到期/逾期未完成与今天完成项",
+            rhythmSnap.Done == 1 && rhythmSnap.Total == 3 && !rhythmSnap.AllDone && Math.Abs(rhythmSnap.Fraction - 1.0 / 3) < 0.0001,
+            $"done={rhythmSnap.Done} total={rhythmSnap.Total} frac={rhythmSnap.Fraction:0.###}");
+        rhythmData.Items.First(i => i.Id == "t1").CompletedAt = rhythmNow;
+        rhythmData.Items.First(i => i.Id == "t3").CompletedAt = rhythmNow.AddMinutes(-5);
+        var rhythmAll = TodoRhythm.TodayProgress(rhythmData, rhythmNow);
+        Check("待办今日进度：全部清空时标记完成", rhythmAll.Done == 3 && rhythmAll.Total == 3 && rhythmAll.AllDone && rhythmAll.Fraction == 1);
+        var rhythmEmpty = TodoRhythm.TodayProgress(TodoData.CreateDefault(), rhythmNow);
+        Check("待办今日进度：空数据不除零、不误报完成", rhythmEmpty.Total == 0 && rhythmEmpty.Fraction == 0 && !rhythmEmpty.AllDone);
+
         try
         {
             File.WriteAllText(outPath, JsonSerializer.Serialize(new { total, passed, results }, new JsonSerializerOptions
@@ -1467,6 +1523,30 @@ public partial class App : Application
         }
     }
 
+    private static async Task RunQuotaUiTestAsync(string[] args)
+    {
+        string outBase = args.SkipWhile(a => a != "--out").Skip(1).FirstOrDefault()
+                         ?? Path.Combine(Path.GetTempPath(), "maxxing-quota-ui.png");
+        try
+        {
+            var win = new MainWindow
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = 30, Top = 30, ShowActivated = false,
+            };
+            win.Show();
+            await Task.Delay(500);
+            bool ok = await win.CaptureQuotaUiAsync(outBase);
+            Console.WriteLine($"quota-ui-test ok={ok} → {outBase}");
+            win.Close();
+        }
+        catch (Exception ex)
+        {
+            try { File.WriteAllText(outBase + ".error.txt", ex.ToString()); } catch { }
+            Console.WriteLine("quota-ui-test error: " + ex.Message);
+        }
+    }
+
     private static async Task RunQuotaTestAsync(string[] args)
     {
         string outPath = args.SkipWhile(a => a != "--out").Skip(1).FirstOrDefault()
@@ -1587,6 +1667,29 @@ public partial class App : Application
             Console.WriteLine($"layout-test: success={r.Success} {r.Icons.Count} icons {r.ScreenWidth}x{r.ScreenHeight} autoArrange={r.AutoArrange} {r.Error} → {outPath}");
         }
         catch (Exception ex) { Console.WriteLine("layout-test error: " + ex.Message); }
+    }
+
+    private static async Task RunInteractionsUiTestAsync(string[] args)
+    {
+        string outBase = args.SkipWhile(a => a != "--out").Skip(1).FirstOrDefault()
+                         ?? Path.Combine(Path.GetTempPath(), "maxxing-interactions-ui.png");
+        try
+        {
+            var win = new MainWindow
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = 30, Top = 30, ShowActivated = false,
+            };
+            win.Show();
+            bool ok = await win.CaptureInteractionsUiAsync(outBase);
+            Console.WriteLine($"interactions-ui-test ok={ok} → {outBase}");
+            win.Close();
+        }
+        catch (Exception ex)
+        {
+            try { File.WriteAllText(outBase + ".error.txt", ex.ToString()); } catch { }
+            Console.WriteLine("interactions-ui-test error: " + ex.Message);
+        }
     }
 
     private static async Task RunLayoutUiTestAsync(string[] args)
@@ -1776,5 +1879,205 @@ public partial class App : Application
         {
             try { File.WriteAllText(outPath + ".error.txt", ex.ToString()); } catch { }
         }
+    }
+}
+
+/// <summary>
+/// 设计 Token 的 C# 侧入口。取值唯一来源是 App.xaml；这里只做两件事：
+/// 1) 把代码后置构建的界面接到同一套配色 / 字号 / 圆角上；
+/// 2) 提供「旧字面量 → Token 键」映射，让历史硬编码色值收敛到 Token。
+/// 找不到资源时（例如 --unittest 未加载 Application）回退到字面量，行为与改造前一致。
+/// 注意：#3D6FE8 等数据驱动的品牌强调色不在映射表内，避免改动第三方/平台配色。
+/// </summary>
+internal static class UiTokens
+{
+    private static readonly Dictionary<string, string> BrushKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // 文字四级
+        ["#17213A"] = "TextPrimaryBrush", ["#1B2740"] = "TextPrimaryBrush", ["#1B2742"] = "TextPrimaryBrush",
+        ["#243252"] = "TextPrimaryBrush", ["#141E3C"] = "TextPrimaryBrush", ["#0F172A"] = "TextPrimaryBrush",
+        ["#1E2E4A"] = "TextPrimaryBrush", ["#22304F"] = "TextPrimaryBrush",
+        ["#33415E"] = "TextSecondaryBrush", ["#43526F"] = "TextSecondaryBrush", ["#394765"] = "TextSecondaryBrush",
+        ["#4E5D7A"] = "TextSecondaryBrush", ["#475569"] = "TextSecondaryBrush",
+        ["#5F6E8C"] = "TextTertiaryBrush", ["#667793"] = "TextTertiaryBrush", ["#6F7E9A"] = "TextTertiaryBrush",
+        ["#73819B"] = "TextTertiaryBrush", ["#6B7A96"] = "TextTertiaryBrush", ["#52627E"] = "TextTertiaryBrush",
+        ["#51607D"] = "TextTertiaryBrush", ["#5E6E8A"] = "TextTertiaryBrush",
+        ["#7F8CA6"] = "TextQuaternaryBrush", ["#8A97B0"] = "TextQuaternaryBrush", ["#8A97AD"] = "TextQuaternaryBrush",
+        ["#97A4BC"] = "TextQuaternaryBrush", ["#96A4BD"] = "TextQuaternaryBrush", ["#9AA7BC"] = "TextQuaternaryBrush",
+        ["#A8B4CA"] = "TextQuaternaryBrush", ["#96A2B8"] = "TextQuaternaryBrush", ["#9AA7BE"] = "TextQuaternaryBrush",
+        ["#9AA6BC"] = "TextQuaternaryBrush", ["#9AA6BA"] = "TextQuaternaryBrush",
+        // 品牌
+        ["#2F6BFF"] = "BrandBrush", ["#1E52D6"] = "BrandDarkBrush",
+        ["#E8F0FF"] = "BrandSoftBrush", ["#EAF1FF"] = "BrandSoftBrush", ["#DCE9FF"] = "BrandSoftHoverBrush",
+        // 语义色
+        ["#0E8F63"] = "SuccessBrush", ["#175E46"] = "SuccessDeepBrush",
+        ["#E2F6EE"] = "SuccessSoftBrush", ["#E6F7F0"] = "SuccessSoftBrush", ["#E6F6EF"] = "SuccessSoftBrush", ["#E1F6ED"] = "SuccessSoftBrush",
+        ["#B86E00"] = "WarningBrush", ["#B45309"] = "WarningBrush", ["#7A5208"] = "WarningDeepBrush",
+        ["#FFF1D9"] = "WarningSoftBrush", ["#FFF7E8"] = "WarningSoftBrush", ["#FFF6E4"] = "WarningSoftBrush", ["#FFF1E2"] = "WarningSoftBrush",
+        ["#C93B48"] = "DangerBrush", ["#C4383F"] = "DangerBrush", ["#8A323C"] = "DangerDeepBrush",
+        ["#FDE8EA"] = "DangerSoftBrush", ["#FDECEE"] = "DangerSoftBrush",
+        ["#0A8C99"] = "InfoBrush", ["#DFF5F7"] = "InfoSoftBrush", ["#F1F8FA"] = "InfoSoftBrush",
+        // 描边与填充
+        ["#DCE5F4"] = "StrokeBrush", ["#E4EBF7"] = "StrokeBrush", ["#E2EAF7"] = "StrokeBrush",
+        ["#E6EBF5"] = "StrokeBrush", ["#D6E1F3"] = "StrokeBrush", ["#E1EAF9"] = "StrokeBrush",
+        ["#B9C7DF"] = "StrokeStrongBrush", ["#C7D8FA"] = "StrokeStrongBrush", ["#C9D5EA"] = "StrokeStrongBrush",
+        ["#DAE3F3"] = "FillSubtleBrush", ["#E2EAF8"] = "FillSubtleBrush", ["#E4EAF6"] = "FillSubtleBrush", ["#EEF1F6"] = "FillSubtleBrush",
+        ["#EEF3FB"] = "FillHoverBrush", ["#F3F6FD"] = "FillHoverBrush", ["#F8FAFF"] = "FillHoverBrush",
+        ["#FAFBFF"] = "FillHoverBrush", ["#F4F7FE"] = "FillHoverBrush", ["#F3F6FC"] = "FillHoverBrush", ["#F1F5FC"] = "FillHoverBrush",
+        ["#FFFFFF"] = "WhiteBrush",
+        // 弹窗与独立窗口的历史色值
+        ["#6F7E99"] = "TextTertiaryBrush", ["#6B7C99"] = "TextTertiaryBrush",
+        ["#45557A"] = "TextSecondaryBrush", ["#3F4E6B"] = "TextSecondaryBrush",
+        ["#F1F5FD"] = "FillHoverBrush", ["#EEF3FF"] = "FillHoverBrush", ["#F6F8FD"] = "FillHoverBrush",
+        ["#DCE6F8"] = "StrokeBrush",
+        // 额度榜与待办页的历史色值
+        ["#1B2A44"] = "TextPrimaryBrush", ["#243654"] = "TextPrimaryBrush", ["#1F3355"] = "TextPrimaryBrush",
+        ["#2A3A57"] = "TextSecondaryBrush", ["#44546F"] = "TextSecondaryBrush",
+        ["#6B7A94"] = "TextTertiaryBrush", ["#5B6B86"] = "TextTertiaryBrush",
+        ["#F4F8FF"] = "FillHoverBrush", ["#F2F7FF"] = "FillHoverBrush", ["#F0F3F9"] = "FillHoverBrush", ["#F0F4FB"] = "FillHoverBrush",
+        ["#E3EDFF"] = "BrandSoftBrush",
+        ["#DCE4F2"] = "StrokeBrush",
+        ["#2459D6"] = "BrandDarkBrush", ["#2F5FD0"] = "BrandDarkBrush",
+        ["#FFFFF4E0"] = "WarningSoftBrush", ["#9A5B00"] = "WarningDeepBrush",
+    };
+
+    private static object? Resource(string key) => Application.Current?.TryFindResource(key);
+
+    /// <summary>按旧色值取 Token 画刷；没有对应 Token 时返回 null，由调用方回退字面量。</summary>
+    public static SolidColorBrush? Brush(string? hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex)) return null;
+        return BrushKeys.TryGetValue(hex.Trim(), out var key) ? Resource(key) as SolidColorBrush : null;
+    }
+
+    /// <summary>按 RGB 取画刷：命中 Token 时返回 App.xaml 里的画刷，否则新建。</summary>
+    public static SolidColorBrush Rgb(byte r, byte g, byte b) => Brush($"#{r:X2}{g:X2}{b:X2}") ?? new SolidColorBrush(Color.FromRgb(r, g, b));
+
+    /// <summary>按色值字符串取画刷：命中 Token 时返回 App.xaml 里的画刷，否则按字面量新建。</summary>
+    public static SolidColorBrush Hex(string hex) => Brush(hex) ?? (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+
+    private static double Number(string key, double fallback) => Resource(key) is double d ? d : fallback;
+
+    private static CornerRadius Radius(string key, double fallback) => Resource(key) is CornerRadius cr ? cr : new CornerRadius(fallback);
+
+    public static double Micro => Number("FontSizeMicro", 11.5);
+    public static double Caption => Number("FontSizeCaption", 12.5);
+    public static double Body => Number("FontSizeBody", 14);
+    public static double Subtitle => Number("FontSizeSubtitle", 16);
+    public static double Title => Number("FontSizeTitle", 18);
+    public static double TitleLarge => Number("FontSizeTitleLarge", 20);
+    public static double MetricS => Number("FontSizeMetricS", 24);
+    public static double Display => Number("FontSizeDisplay", 30);
+    public static double MetricM => Number("FontSizeMetricM", 34);
+    public static double MetricL => Number("FontSizeMetricL", 44);
+
+    public static CornerRadius RadiusSm => Radius("RadiusSm", 8);
+    public static CornerRadius RadiusMd => Radius("RadiusMd", 12);
+    public static CornerRadius RadiusLg => Radius("RadiusLg", 16);
+    public static CornerRadius RadiusXl => Radius("RadiusXl", 22);
+    public static CornerRadius RadiusPill => Radius("RadiusPill", 999);
+}
+
+/// <summary>
+/// 动效层：统一走 App.xaml 的 MotionFast / MotionBase / MotionSlow 时长与缓出缓动。
+/// 变换实例按元素创建——样式里共享的 Transform 无法逐元素做动画。
+/// </summary>
+internal static class Motion
+{
+    private static int Number(string key, int fallback)
+        => Application.Current?.TryFindResource(key) is double d ? (int)Math.Round(d) : fallback;
+
+    public static int Fast => Number("MotionFast", 120);
+    public static int Base => Number("MotionBase", 180);
+    public static int Slow => Number("MotionSlow", 260);
+
+    /// <summary>从当前值补间到 to；默认缓出。</summary>
+    public static DoubleAnimation Tween(double to, int ms, EasingMode mode = EasingMode.EaseOut)
+        => new DoubleAnimation(to, new Duration(TimeSpan.FromMilliseconds(ms)))
+        {
+            EasingFunction = new CubicEase { EasingMode = mode },
+        };
+
+    /// <summary>从 from 补间到 to；默认缓出。</summary>
+    public static DoubleAnimation FromTo(double from, double to, int ms, EasingMode mode = EasingMode.EaseOut)
+        => new DoubleAnimation(from, to, new Duration(TimeSpan.FromMilliseconds(ms)))
+        {
+            EasingFunction = new CubicEase { EasingMode = mode },
+        };
+
+    /// <summary>把元素上的依赖属性补间到 to。</summary>
+    public static void Tween(UIElement target, DependencyProperty property, double to, int ms)
+        => target.BeginAnimation(property, Tween(to, ms));
+
+    /// <summary>悬停上浮 lift 像素、按下缩到 press 倍，移出与松开回到原位。</summary>
+    public static void AttachLift(UIElement el, double lift = 2, double press = 0.985)
+    {
+        var group = new TransformGroup();
+        var scale = new ScaleTransform();
+        var move = new TranslateTransform();
+        group.Children.Add(scale);
+        group.Children.Add(move);
+        el.RenderTransform = group;
+        el.RenderTransformOrigin = new Point(0.5, 0.5);
+
+        el.MouseEnter += (_, _) => move.BeginAnimation(TranslateTransform.YProperty, Tween(-lift, Base));
+        el.MouseLeave += (_, _) =>
+        {
+            move.BeginAnimation(TranslateTransform.YProperty, Tween(0, Slow));
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, Tween(1, Base));
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, Tween(1, Base));
+        };
+        el.MouseLeftButtonDown += (_, _) =>
+        {
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, Tween(press, Fast));
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, Tween(press, Fast));
+        };
+        el.MouseLeftButtonUp += (_, _) =>
+        {
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, Tween(1, Base));
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, Tween(1, Base));
+        };
+    }
+
+    /// <summary>淡入 + 上浮：展开的面板与新出现的块用。</summary>
+    public static void FadeSlideIn(UIElement el, double dy = 8, int ms = 0)
+    {
+        int d = ms > 0 ? ms : Base;
+        var move = new TranslateTransform();
+        el.RenderTransform = move;
+        el.BeginAnimation(UIElement.OpacityProperty, FromTo(0, 1, d));
+        move.BeginAnimation(TranslateTransform.YProperty, FromTo(dy, 0, d));
+    }
+
+    /// <summary>淡出后回调；用于收起面板再重建。</summary>
+    public static void FadeOut(UIElement el, int ms, Action? done = null)
+    {
+        var fade = Tween(0, ms, EasingMode.EaseIn);
+        if (done != null) fade.Completed += (_, _) => done();
+        el.BeginAnimation(UIElement.OpacityProperty, fade);
+    }
+
+    /// <summary>弹窗退出：拦截关闭，淡出后再真正关闭，并保留 DialogResult。</summary>
+    public static void AttachCloseFade(Window win, int ms = 0)
+    {
+        bool closing = false;
+        win.Closing += (_, e) =>
+        {
+            if (closing) return;
+            e.Cancel = true;
+            closing = true;
+            bool? result = win.DialogResult;
+            var fade = Tween(0, ms > 0 ? ms : Fast, EasingMode.EaseIn);
+            fade.Completed += (_, _) =>
+            {
+                if (!win.IsVisible) return;
+                try
+                {
+                    if (result != null) win.DialogResult = result; else win.Close();
+                }
+                catch (InvalidOperationException) { win.Close(); }
+            };
+            win.BeginAnimation(UIElement.OpacityProperty, fade);
+        };
     }
 }
