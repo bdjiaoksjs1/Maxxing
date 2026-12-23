@@ -1,34 +1,24 @@
-+
-+            string targetDir = Path.Combine(nonSysDrive, "MaxxingInstallTest");
++            await Task.Delay(200);
 +            string p2 = Path.Combine(dir, stem + "-invalid" + ext);
 +            SaveWindowPng(dlg, p2);
++            dlg.Close();
++            await Task.Delay(300);
++            dlg = null;
 +
-+            var good = dlg.TestConfirm(targetDir, true);
-+            bool goodAccepted = good.ClosedWithPlan && dlg.Plan != null
-+                && string.Equals(dlg.Plan.TargetDir, targetDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
-+            // 因 TestConfirm 确认后会关闭窗口，下面另外重开一个窗口检查向导模式与路径联动
-+            bool resultMain = contentOk && rootRejected && winRejected && goodAccepted;
++            string targetDir = Path.Combine(nonSysDrive.TrimEnd('\\'), "MxDemoApps", "SampleTool");
++            dlg = new Dialogs.InstallLocationDialog(sampleApp, targetDir) { WindowStartupLocation = WindowStartupLocation.CenterScreen };
++            dlg.Show();
++            await Task.Delay(1000);
++            var good = dlg.TestConfirm(targetDir, false);
++            bool goodOk = good.ClosedWithPlan && good.Plan != null
++                          && string.Equals(good.Plan.Directory, targetDir, StringComparison.OrdinalIgnoreCase)
++                          && good.Plan.Interactive;
++            try { dlg.Close(); } catch { }
++            dlg = null;
 +
-+            var dlg2 = new Dialogs.InstallLocationDialog(sampleApp, null)
-+            {
-+                WindowStartupLocation = WindowStartupLocation.CenterScreen,
-+                ShowInTaskbar = false,
-+            };
-+            dlg2.Show();
-+            await Task.Delay(1200);
-+            dlg2.BeginAnimation(System.Windows.Window.OpacityProperty, null);
-+            dlg2.Opacity = 1;
-+            dlg2.UpdateLayout();
-+
-+            // 测试覆盖向导模式开关（不点击按钮避免触发真实安装）：直接核对参数生成器
-+            string locArg = Services.InstallLocationPlanner.BuildInstallArguments(sampleApp.WingetId, targetDir, false);
-+            bool argOk = locArg.Contains($"--location \"{targetDir}\"") && locArg.Contains("--disable-interactivity");
-+
-+            dlg2.Close();
-+            ok = resultMain && argOk;
-+            string detail = $"ok={ok}; rootRejected={rootRejected}; winRejected={winRejected}; goodAccepted={goodAccepted}; contentOk={contentOk}; argOk={argOk}; targetDir={targetDir}; images={p1};{p2}";
-+            try { File.WriteAllText(outBase + ".txt", detail); } catch { }
-+            Console.WriteLine("install-location-ui-test " + detail);
++            ok = contentOk && rootRejected && winRejected && goodOk;
++            Console.WriteLine($"install-location-ui-test detail contentOk={contentOk} rootRejected={rootRejected} winRejected={winRejected} goodOk={goodOk}");
++            Console.WriteLine($"install-location-ui-test ok={ok} → {dir}");
 +        }
 +        catch (Exception ex)
 +        {
@@ -37,149 +27,78 @@
 +        }
 +        finally
 +        {
-+            try { if (dlg != null) dlg.Close(); } catch { }
++            try { dlg?.Close(); } catch { }
 +        }
-     }
- 
-     private static async Task RunTrayMenuUiTestAsync(string[] args)
-@@ -1573,6 +1880,8 @@
-             WindowStartupLocation = System.Windows.WindowStartupLocation.Manual,
-             WindowStyle = System.Windows.WindowStyle.None,
-             AllowsTransparency = true,
-+            ShowActivated = false,
-+            ShowInTaskbar = false,
-             Background = System.Windows.Media.Brushes.Transparent,
-             Width = 360,
-             Height = 700,
-@@ -1605,6 +1914,34 @@
-         panel.Children.Add(freeCard);
-         Canvas.SetLeft(freeCard, 24); Canvas.SetTop(freeCard, 290);
- 
-+        // 模拟页 2：带位置与多来源分组的更新卡片（核验位置标签与来源标签对齐）
-+        var sampleApps = new List<UpdateItem>
-+        {
-+            new() { Name = "Visual Studio Code", LocalVersion = "1.106.0", AvailableVersion = "1.108.1", Source = "winget", Category = "开发工具", WingetId = "Microsoft.VisualStudioCode", IsCoveredByBundle = false, InstallLocation = @"C:\Users\yh461\AppData\Local\Programs\Microsoft VS Code" },
-+            new() { Name = "7-Zip", LocalVersion = "24.08", AvailableVersion = "25.00", Source = "winget", Category = "压缩工具", WingetId = "7zip.7zip", IsCoveredByBundle = false, InstallLocation = @"D:\Program Files\7-Zip", IsPendingConfirm = true },
-+            new() { Name = "Doubao", LocalVersion = "1.82.2", AvailableVersion = "1.83.0", Source = "store", Category = "AI 助手", WingetId = "", IsCoveredByBundle = false, InstallLocation = @"C:\Program Files\WindowsApps\Doubao_1.83.0_x64" },
-+        };
-+        var updPanel = new StackPanel { Width = 860 };
-+        foreach (var item in sampleApps)
-+        {
-+            var meta = string.IsNullOrWhiteSpace(item.Source) ? item.Category : $"{item.Category}  ·  {item.Source}";
-+            string locText = string.IsNullOrWhiteSpace(item.InstallLocation) ? "安装位置：暂未识别（将先查找原位置再更新）" : $"安装位置：{item.InstallLocation}";
-+            var metaTb = new System.Windows.Controls.TextBlock { Text = meta, FontSize = 12, Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextTertiaryBrush"], Margin = new System.Windows.Thickness(0, 3, 0, 0) };
-+            var locTb = new System.Windows.Controls.TextBlock
-+            {
-+                Text = locText,
-+                FontSize = 12,
-+                Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextSecondaryBrush"],
-+                Margin = new System.Windows.Thickness(0, 4, 0, 0),
-+                TextTrimming = System.Windows.TextTrimming.CharacterEllipsis,
-+                ToolTip = item.InstallLocation
-+            };
-+            var nameTb = new System.Windows.Controls.TextBlock { Text = item.Name, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextPrimaryBrush"] };
-+            var infoStack = new StackPanel();
-+            infoStack.Children.Add(nameTb);
-+            infoStack.Children.Add(metaTb);
-+            infoStack.Children.Add(locTb);
-+            var border = new System.Windows.Controls.Border { Background = (System.Windows.Media.Brush)Application.Current.Resources["SurfaceBrush"], BorderBrush = (System.Windows.Media.Brush)Application.Current.Resources["BorderBrush"], BorderThickness = new System.Windows.Thickness(1), CornerRadius = new System.Windows.CornerRadius(12), Padding = new System.Windows.Thickness(16, 14, 16, 14), Margin = new System.Windows.Thickness(0, 0, 0, 12), Child = infoStack, Effect = (System.Windows.Media.Effects.Effect?)Application.Current.Resources["CardShadow"] };
-+            System.Windows.Automation.AutomationProperties.SetAutomationId(locTb, "Location_" + item.Name);
-+            updPanel.Children.Add(border);
-+        }
-+        Canvas.SetLeft(updPanel, 24); Canvas.SetTop(updPanel, 290 + 160);
-+        panel.Children.Add(updPanel);
++    }
 +
-         var window = new System.Windows.Window
-         {
-             Title = "maxxing-tray-ui-preview",
-@@ -1647,7 +1984,7 @@
-         }
-         if (!File.Exists(outBase) || !File.Exists(outBase + "-2-freetier.png"))
-         {
--            Console.WriteLine("tray-menu-ui-test ok=False (missing screenshots)");
-+            Console.WriteLine("tray-menu-ui-test ok=False (missing screenshots)");
-             return;
-         }
-         Console.WriteLine("tray-menu-ui-test ok=True images=" + outBase + "," + outBase + "-2-freetier.png");
-@@ -1684,12 +2021,13 @@
+@@ -1794,7 +2103,7 @@
+     {
+         string outBase = args.SkipWhile(a => a != "--out").Skip(1).FirstOrDefault()
+                          ?? Path.Combine(Path.GetTempPath(), "maxxing-tray-menu-ui.png");
+-        var tray = new TrayIconService("Maxxing");
++        var tray = new TrayIconService("Maxxing", registerTrayIcon: false);
          try
          {
-             var win = new MainWindow { ShowInTaskbar = false };
-+            MainWindow? capWin = null;
-             win.WindowStartupLocation = System.Windows.WindowStartupLocation.Manual;
-             win.Left = -10000; win.Top = -10000;
-             win.Show();
-             await Task.Delay(3000);
- 
--            string? selected = args.SkipWhile(a => a != "--page").Skip(1).FirstOrDefault();
-+            string? selected = args.SkipWhile(a => a != "--page").Skip(1).FirstOrDefault();
-+            bool withGreenTip = args.Contains("--green-tip");
-             if (!string.IsNullOrEmpty(selected))
-             {
-                 var m = typeof(MainWindow).GetMethod("NavigateTo", BindingFlags.NonPublic | BindingFlags.Instance);
-@@ -1706,7 +2044,19 @@
-             win.Activate();
-             win.BeginAnimation(System.Windows.Window.OpacityProperty, null);
-             win.Opacity = 1;
-+            if (withGreenTip)
-+            {
-+                // 悬停提示卡预览：直接把提示卡作为可见弹出层摆到卡片旁边截图（不干扰主窗口 DPI）
-+                var popup = typeof(MainWindow).GetField("GreenTipPopup", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(win) as System.Windows.Controls.Primitives.Popup;
-+                if (popup != null)
-+                {
-+                    popup.IsOpen = true;
-+                    await Task.Delay(800);
-+                    popup.UpdateLayout();
-+                    popup.Dispatcher.Invoke(() => { });
-+                }
-+            }
-             await Task.Delay(800);
-             win.UpdateLayout();
-             int pw = (int)Math.Ceiling(win.ActualWidth);
-@@ -1719,6 +2069,19 @@
-             using (var fs = File.Create(outBase))
-                 enc.Save(fs);
- 
-+            if (withGreenTip)
-+            {
-+                // 悬停态主窗口：额外把绿色提示卡片本体渲染为单独图片，便于肉眼核对文字与排版
-+                var popup = typeof(MainWindow).GetField("GreenTipPopup", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(win) as System.Windows.Controls.Primitives.Popup;
-+                if (popup?.Child is System.Windows.FrameworkElement tipEl)
-+                {
-+                    tipEl.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
-+                    tipEl.Arrange(new System.Windows.Rect(0, 0, tipEl.DesiredSize.Width, tipEl.DesiredSize.Height));
-+                    tipEl.UpdateLayout();
-+                    var tipBmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(tipEl.ActualWidth), (int)Math.Ceiling(tipEl.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
-+                    tipBmp.Render(tipEl);
-+                    var tipEnc = new System.Windows.Media.Imaging.PngBitmapEncoder();
-+                    tipEnc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(tipBmp));
-+                    using var tfs = File.Create(outBase + ".tip.png");
-+                    tipEnc.Save(tfs);
-+                }
-+            }
-             win.Close();
-             Console.WriteLine("interactions-ui-test ok=True image=" + outBase);
-         }
-@@ -1754,8 +2117,11 @@
-         }
-         var lines = new List<string>
-         {
--            $"version={System.Reflection.Assembly.GetExecutingAssembly().GetName().Version} dev={Storage.IsDevEdition}",
--            $"dataDir={Storage.DataDir} exists={Directory.Exists(Storage.DataDir)}",
-+            $"version={System.Reflection.Assembly.GetExecutingAssembly().GetName().Version} dev={Storage.IsDevEdition}",
-+            $"dataDir={Storage.DataDir} isolated={Storage.IsIsolatedDataDir} exists={Directory.Exists(Storage.DataDir)}",
-+            $"processId={Environment.ProcessId} args={string.Join(' ', args)}",
-+            $"testMode={Storage.IsTestMode}",
-+            $"expectedTrayGuid={TrayIconService.EditionTrayGuid}",
-         };
-         foreach (string t in testNames)
-         {
-@@ -1788,7 +2154,7 @@
-                     Console.WriteLine("selftest roundtrip OK");
-                     break;
-                 case "dev-reset":
--                    // 验证开发版重置后目录被清空重建
-+                    // 测试模式下 DevResetService 会把数据指向隔离目录，不碰真实用户目录
-                     Directory.CreateDirectory(Storage.DataDir);
-                     string probe = Path.Combine(Storage.DataDir, "selftest-marker.txt");
-                     File.WriteAllText(probe, "x");
+             tray.ShowMenuAt(200, 150);
++diff --git a/src/Maxxing/MainWindow.FreeTier.cs b/src/Maxxing/MainWindow.FreeTier.cs
++--- a/src/Maxxing/MainWindow.FreeTier.cs
+++++ b/src/Maxxing/MainWindow.FreeTier.cs
++@@ -46,6 +46,14 @@
++ 
++     // ==================== 板块入口 ====================
++ 
+++    /// <summary>独立「AI额度白嫖榜」页面的内容入口：单独挂载白嫖榜，不再塞进 AI 额度页底部。</summary>
+++    private void EnsureFreeTierPage()
+++    {
+++        if (FreeTierContentPanel == null) return;
+++        FreeTierContentPanel.Children.Clear();
+++        FreeTierContentPanel.Children.Add(BuildFreeTierBoard());
+++    }
+++
++     private Border BuildFreeTierBoard()
++     {
++         var platforms = AiFreeTierCatalog.Platforms;
++@@ -59,7 +67,7 @@
++         var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
++         titleRow.Children.Add(new TextBlock
++         {
++-            Text = "国内 AI Agent · 可白嫖度榜", FontSize = UiTokens.Title, FontWeight = FontWeights.SemiBold,
+++            Text = "AI额度白嫖榜", FontSize = UiTokens.Title, FontWeight = FontWeights.SemiBold,
++             VerticalAlignment = VerticalAlignment.Center,
++         });
++         titleRow.Children.Add(new Border
++@@ -72,7 +80,7 @@
++ 
++         root.Children.Add(new TextBlock
++         {
++-            Text = "各平台官网公开的免费额度，折算成同一把尺子。点任意一行展开免费账本、模型倍率、付费档和避坑提示。",
+++            Text = "国内各 AI Agent 平台官网公开的免费额度，折算成同一把尺子。点任意一行展开免费账本、模型倍率、付费档和避坑提示。",
++             FontSize = UiTokens.Caption, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap,
++         });
++ 
++@@ -787,12 +795,22 @@
++         RenderUsage(snap);
++         await Task.Delay(450);
++         UpdateLayout();
++-        CaptureRootTo(outBase);
++-
++         string dir = System.IO.Path.GetDirectoryName(outBase) ?? "";
++         string stem = System.IO.Path.GetFileNameWithoutExtension(outBase);
++         string ext = System.IO.Path.GetExtension(outBase);
++-        var sv = FindVisualChild<ScrollViewer>(PageUsage);
+++        // 先留一张 AI 额度页（已不再含白嫖榜），再切到左侧第一位的独立「AI额度白嫖榜」页做完整截图。
+++        CaptureRootTo(System.IO.Path.Combine(dir, stem + "-usage" + ext));
+++
+++        if (NavFreeTier != null) NavFreeTier.IsChecked = true;
+++        ShowPage(PageFreeTier);
+++        EnsureFreeTierPage();
+++        await Task.Delay(450);
+++        PageFreeTier.BeginAnimation(OpacityProperty, null);
+++        PageFreeTier.Opacity = 1;
+++        UpdateLayout();
+++        CaptureRootTo(outBase);
+++
+++        var sv = FindVisualChild<ScrollViewer>(PageFreeTier);
++         if (sv == null || _freeTierBoardRoot == null) return true;
++ 
++         double BoardTop()
