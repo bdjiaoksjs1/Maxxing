@@ -1,0 +1,170 @@
+name: publish-v3318-tmp
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-v3318-tmp.yml'
+permissions:
+  contents: write
+concurrency:
+  group: publish-v3318-tmp
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure git
+        shell: pwsh
+        run: |
+          git config user.name "bdjiaoksjs1"
+          git config user.email "123748671+bdjiaoksjs1@users.noreply.github.com"
+          git config core.autocrlf false
+
+      - name: Apply source changes
+        id: apply
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          trap {
+            $msg = ($_ | Out-String) + "`n" + ($_.InvocationInfo | Out-String)
+            [System.IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP 'publish-error.txt'), $msg, [System.Text.UTF8Encoding]::new($false))
+            $one = ($msg -replace "`r", "" -replace "`n", " | ")
+            if ($one.Length -gt 1200) { $one = $one.Substring(0, 1200) }
+            Write-Host "::error title=step_failed::$one"
+            throw
+          }
+          $zipPath = Join-Path $env:RUNNER_TEMP 'changes.zip'
+          Invoke-WebRequest -Uri 'https://aka.doubaocdn.com/s/HMiVfMAFsQ' -OutFile $zipPath -MaximumRedirection 10 -TimeoutSec 120
+          $expected = 'a88afa61261775b1ac4c06e2b7bd7b24e59e9da73ec45c87a48d25c227f838b3'
+          $actual = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLowerInvariant()
+          Write-Host "Downloaded zip size=$((Get-Item $zipPath).Length) sha256=$actual"
+          if ($actual -ne $expected) { throw "SHA256 mismatch: $actual" }
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+          try {
+            foreach ($entry in $archive.Entries) {
+              if ([string]::IsNullOrEmpty($entry.Name)) { continue }
+              $rel = $entry.FullName -replace '/', [System.IO.Path]::DirectorySeparatorChar
+              $dest = Join-Path (Get-Location).Path $rel
+              $dir = Split-Path -Parent $dest
+              if (!(Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+              [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true)
+            }
+          } finally {
+            $archive.Dispose()
+          }
+
+          foreach ($must in @('src/Maxxing/Services/TrayMenuWindow.cs', 'src/Maxxing/Assets/Picks/obsidian.png')) {
+            if (!(Test-Path $must)) { throw "Expected file missing after extract: $must" }
+          }
+          $xamlText = Get-Content -LiteralPath 'src/Maxxing/MainWindow.xaml' -Raw -Encoding UTF8
+          if ($xamlText -notmatch 'BtnGreenCriteria') { throw 'MainWindow.xaml missing BtnGreenCriteria' }
+
+          if (Test-Path '.release-parts') { Remove-Item -Recurse -Force '.release-parts' }
+          if (Test-Path 'src/Maxxing/delete_probe_renamed.txt') { Remove-Item -Force 'src/Maxxing/delete_probe_renamed.txt' }
+          git add -A -- src README.md
+          git status --short
+          git commit -m "Merge update lists with color rings, add 20 app picks and refresh tray menu"
+          if ($LASTEXITCODE -ne 0) { throw "git commit failed" }
+          $pushOut = (git push origin HEAD:main 2>&1 | Out-String)
+          Write-Host $pushOut
+          if ($LASTEXITCODE -ne 0) { throw "git push failed: $pushOut" }
+          $newSha = (git rev-parse HEAD).Trim()
+          Write-Host "New main commit: $newSha"
+          "commit_sha=$newSha" >> $env:GITHUB_OUTPUT
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish stable build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          trap {
+            $msg = ($_ | Out-String) + "`n" + ($_.InvocationInfo | Out-String)
+            [System.IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP 'publish-error.txt'), $msg, [System.Text.UTF8Encoding]::new($false))
+            $one = ($msg -replace "`r", "" -replace "`n", " | ")
+            if ($one.Length -gt 1200) { $one = $one.Substring(0, 1200) }
+            Write-Host "::error title=step_failed::$one"
+            throw
+          }
+          dotnet publish src/Maxxing/Maxxing.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -p:NuGetAudit=false -p:Version=3.3.18 -p:FileVersion=3.3.18.0 -o staging
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
+          $exe = 'staging/Maxxing.exe'
+          if (!(Test-Path $exe)) { throw "staging/Maxxing.exe not found" }
+          $size = (Get-Item $exe).Length
+          Write-Host "Built Maxxing.exe size=$size"
+          if ($size -lt 10000000) { throw "Maxxing.exe too small: $size" }
+          $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToUpperInvariant()
+          $line = $hash + "  Maxxing.exe`r`n"
+          [System.IO.File]::WriteAllBytes((Join-Path (Get-Location).Path 'staging/Maxxing.exe.sha256'), [System.Text.Encoding]::ASCII.GetBytes($line))
+          Write-Host "SHA256 file content: $hash"
+
+      - name: Create GitHub Release v3.3.18
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ steps.apply.outputs.commit_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          trap {
+            $msg = ($_ | Out-String) + "`n" + ($_.InvocationInfo | Out-String)
+            [System.IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP 'publish-error.txt'), $msg, [System.Text.UTF8Encoding]::new($false))
+            $one = ($msg -replace "`r", "" -replace "`n", " | ")
+            if ($one.Length -gt 1200) { $one = $one.Substring(0, 1200) }
+            Write-Host "::error title=step_failed::$one"
+            throw
+          }
+          $notes = @'
+          # Maxxing v3.3.18
+
+          ## 更新内容
+
+          - 「可更新」与「待确认」合并为一个「可更新」页，用卡片外圈颜色区分：绿色可直接勾选并批量更新，黄色需单独确认后再更新
+          - 更新卡片更简洁：去掉包管理器来源行与重复的核验结论文字，保留安装位置、磁盘占用与可展开的技术依据
+          - 总览页去掉「核验方式」模块，侧栏去掉多余提示框，整体排版更清爽
+          - 「绿色版」页的判定标准收进标题旁的「ⓘ 判定标准」小按钮，鼠标悬停即可查看
+          - 「软件推荐」扩充到 32 款实用工具，新增压缩解压、卸载清理、截图取色、效率办公、影音图像等 20 款，未安装的可一键安装
+          - 托盘右键菜单改为圆角浮窗样式，悬停过渡与字体显示更细腻
+
+          下载后可用 Maxxing.exe.sha256 校验文件完整性
+          '@
+          $notesPath = Join-Path (Get-Location).Path 'release-notes.md'
+          [System.IO.File]::WriteAllText($notesPath, $notes, [System.Text.UTF8Encoding]::new($false))
+
+          gh release view v3.3.18 --repo ${{ github.repository }} *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload v3.3.18 staging/Maxxing.exe staging/Maxxing.exe.sha256 --repo ${{ github.repository }} --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+            gh release edit v3.3.18 --repo ${{ github.repository }} --title "Maxxing v3.3.18" --notes-file release-notes.md --latest
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
+          } else {
+            gh release create v3.3.18 staging/Maxxing.exe staging/Maxxing.exe.sha256 --repo ${{ github.repository }} --target $env:TARGET_SHA --title "Maxxing v3.3.18" --notes-file release-notes.md --latest
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+          }
+          gh release view v3.3.18 --repo ${{ github.repository }}
+
+      - name: Record failure info
+        if: failure()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
+          git reset | Out-Null
+          git checkout -- . 2>$null
+          $errFile = Join-Path $env:RUNNER_TEMP 'publish-error.txt'
+          $content = "Publish workflow failed at " + (Get-Date -Format o) + "`n`n"
+          if (Test-Path $errFile) { $content += (Get-Content -Raw $errFile) } else { $content += "See step exit code in Actions run log." }
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location).Path '.release-error.txt'), $content, [System.Text.UTF8Encoding]::new($false))
+          git add .release-error.txt
+          git commit -m "Record publish error"
+          git pull --rebase origin main
+          git push origin HEAD:main
