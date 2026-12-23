@@ -66,8 +66,9 @@ jobs:
           git status --short
           git commit -m "Show install location on update cards and detect leftover old versions"
           if ($LASTEXITCODE -ne 0) { throw "git commit failed" }
-          git push origin HEAD:main
-          if ($LASTEXITCODE -ne 0) { throw "git push failed" }
+          $pushOut = (git push origin HEAD:main 2>&1 | Out-String)
+          Write-Host $pushOut
+          if ($LASTEXITCODE -ne 0) { throw "git push failed: $pushOut" }
           $newSha = (git rev-parse HEAD).Trim()
           Write-Host "New main commit: $newSha"
           "commit_sha=$newSha" >> $env:GITHUB_OUTPUT
