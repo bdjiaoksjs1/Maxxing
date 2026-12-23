@@ -1,0 +1,68 @@
++        string argWizard = Services.InstallLocationPlanner.BuildInstallArguments("7zip.7zip", @"D:\Apps\7-Zip", true);
++        Check("一键安装：静默安装带 --location 且不弹交互参数",
++            argSilent.Contains("--location \"D:\\Apps\\7-Zip\"") && argSilent.Contains("--disable-interactivity") && !argSilent.Contains(" -i "));
++        Check("一键安装：官方安装向导模式带 -i 与目录预填、不带静默禁用交互",
++            argWizard.Contains("--location \"D:\\Apps\\7-Zip\"") && argWizard.Contains(" -i") && !argWizard.Contains("--disable-interactivity"));
++        Check("一键安装：识别中英文安装程序类型标签并判断静默支持度",
++            Services.InstallLocationPlanner.ParseInstallerType("安装程序类型： wix\n") == "wix"
++            && Services.InstallLocationPlanner.ParseInstallerType("Installer Type: Inno\n") == "inno"
++            && Services.InstallLocationPlanner.SuggestsSilentLocation("inno")
++            && !Services.InstallLocationPlanner.SuggestsSilentLocation("exe"));
++        Check("一键安装：拒绝盘根目录、Windows 系统目录和网络共享路径",
++            !Services.InstallLocationPlanner.TryValidateTargetDir(@"\\server\share\app", out _, out _)
++            && !Services.InstallLocationPlanner.TryValidateTargetDir(@"C:\Windows\System32\MaxTest", out _, out _)
++            && !Services.InstallLocationPlanner.TryValidateTargetDir(Path.GetPathRoot(Environment.SystemDirectory)!, out _, out _));
++        Check("更新记录：成功 / 失败 / 取消状态角标文字正确",
++            new Services.HistoryEntry { Success = true }.BadgeText == "✓"
++            && new Services.HistoryEntry { Success = false, Message = "用户取消" }.BadgeText == "!"
++            && new Services.HistoryEntry { Success = false, Message = "下载超时" }.BadgeText == "✕");
+ 
+         var rhythmNow = new DateTime(2026, 12, 22, 16, 0, 0);
+         var rhythmData = TodoData.CreateDefault();
+@@ -1546,6 +1756,105 @@
+         {
+             try { File.WriteAllText(outBase + ".error.txt", ex.ToString()); } catch { }
+             Console.WriteLine("picks-ui-test error: " + ex.Message);
++        }
++    }
++
++    private static async Task RunInstallLocationUiTestAsync(string[] args)
++    {
++        string outBase = args.SkipWhile(a => a != "--out").Skip(1).FirstOrDefault()
++                         ?? Path.Combine(Path.GetTempPath(), "maxxing-install-location-ui.png");
++        string dir = Path.GetDirectoryName(outBase) ?? Path.GetTempPath();
++        string stem = Path.GetFileNameWithoutExtension(outBase);
++        string ext = Path.GetExtension(outBase);
++        if (string.IsNullOrWhiteSpace(ext)) ext = ".png";
++        Directory.CreateDirectory(dir);
++
++        static void SaveWindowPng(System.Windows.Window w, string path)
++        {
++            w.UpdateLayout();
++            double dw = w.ActualWidth > 10 ? w.ActualWidth : 660;
++            double dh = w.ActualHeight > 10 ? w.ActualHeight : 760;
++            w.Measure(new System.Windows.Size(dw, dh));
++            w.Arrange(new System.Windows.Rect(0, 0, dw, dh));
++            w.UpdateLayout();
++            int pw = Math.Max(10, (int)Math.Ceiling(w.ActualWidth));
++            int ph = Math.Max(10, (int)Math.Ceiling(w.ActualHeight));
++            var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(pw, ph, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
++            rtb.Render(w);
++            var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
++            enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
++            using var fs = File.Create(path);
++            enc.Save(fs);
++        }
++
++        bool ok = false;
++        Dialogs.InstallLocationDialog? dlg = null;
++        try
++        {
++            var catalog = RecommendationCatalog.BuildCatalog();
++            var sampleApp = catalog.FirstOrDefault(a => a.WingetId == "7zip.7zip") ?? catalog.FirstOrDefault(a => a.WingetId.Length > 0);
++            if (sampleApp == null)
++            {
++                Console.WriteLine("install-location-ui-test ok=False (no sample app)");
++                return;
++            }
++

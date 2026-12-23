@@ -1,0 +1,51 @@
++            Check("重启数据保持：正常模式加 --restarted 不隔离数据目录（重启后仍读同一套用户设置）",
++                !tRestart.Isolated && tRestart.DataDir == Path.Combine(unitTempRoot + "-LocalAppData", "MaxxingDev"));
++
++            string explicitDir = Path.Combine(unitTempRoot, "explicit-data", "CustomLeaf");
++            var tExplicit = Storage.ResolveDataDir(true, new[] { "--data-dir", explicitDir }, null, unitTempRoot, unitTempRoot + "-LocalAppData");
++            Check("显式数据目录：--data-dir 优先生效并标记为隔离目录",
++                tExplicit.Isolated && tExplicit.DataDir == Path.GetFullPath(explicitDir));
++
++            Check("重启互斥锁策略：--restarted 最多等待 8 秒重试（不允许无限等也不允许 0 秒免锁）",
++                App.RestartMutexWaitMilliseconds == 8000);
++        }
++        finally
++        {
++            try { if (Directory.Exists(unitTempRoot)) Directory.Delete(unitTempRoot, true); } catch { }
++        }
+         var desktopExport = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+         var resolvedExport = Maxxing.MainWindow.ResolveExportDirectory(desktopExport);
+         var resolvedExportEmpty = Maxxing.MainWindow.ResolveExportDirectory("");
+@@ -1067,7 +1275,7 @@
+             && Maxxing.MainWindow.ShortcutActionFor(Key.D0, ModifierKeys.Control) == "PageSettings");
+         Check("快捷键：Ctrl+Alt+数字 不抢桌面布局全局热键", Maxxing.MainWindow.ShortcutActionFor(Key.D2, ModifierKeys.Control | ModifierKeys.Alt) == null);
+         Check("快捷键：F1 打开快捷键说明", Maxxing.MainWindow.ShortcutActionFor(Key.F1, ModifierKeys.None) == "shortcuts");
+-        Check("快捷键：Ctrl+K 打开快速指令面板", Maxxing.MainWindow.ShortcutActionFor(Key.K, ModifierKeys.Control) == "command"
++        Check("快捷键：Ctrl+K 快速跳转已移除，不占用输入快捷键", Maxxing.MainWindow.ShortcutActionFor(Key.K, ModifierKeys.Control) == null
+             && Maxxing.MainWindow.ShortcutActionFor(Key.K, ModifierKeys.Control | ModifierKeys.Alt) == null);
+         Check("快捷键：Ctrl+T 打开待办记事，Ctrl+Alt+T 不抢占",
+             Maxxing.MainWindow.ShortcutActionFor(Key.T, ModifierKeys.Control) == "PageTodo"
+@@ -1323,24 +1531,26 @@
+             try { if (Directory.Exists(todoTmp)) Directory.Delete(todoTmp, true); } catch { }
+         }
+ 
+-        // --- 交互增强：快速指令检索与今日待办进度 ---
+-        var cmdSeeds = new List<PaletteCommand>
+-        {
+-            new("settings", "设置", "外观与启动选项", "\uE713", "setting preferences appearance 外观 启动"),
+-            new("battery", "外设电量", "查看键盘鼠标耳机剩余电量", "\uE83F", "battery device mouse keyboard 鼠标 键盘 耳机"),
+-            new("rescan", "重新扫描", "核对本机版本与 winget 清单", "\uE72C", "rescan refresh scan update 刷新 检查 更新"),
+-        };
+-        Check("指令面板：空关键词保持全部条目且顺序不变",
+-            CommandSearch.Filter(cmdSeeds, "  ", c => c.Title, c => c.Keywords).Count == 3);
+-        Check("指令面板：中文标题优先、英文关键词可搜",
+-            CommandSearch.Filter(cmdSeeds, "电量", c => c.Title, c => c.Keywords).FirstOrDefault()?.Id == "battery"
+-            && CommandSearch.Filter(cmdSeeds, "battery", c => c.Title, c => c.Keywords).FirstOrDefault()?.Id == "battery"
+-            && CommandSearch.Filter(cmdSeeds, "设置", c => c.Title, c => c.Keywords).FirstOrDefault()?.Id == "settings");
+-        Check("指令面板：按顺序的子序列也能命中，乱序不命中",
+-            CommandSearch.Score("stg", "设置", "setting preferences") >= 0
+-            && CommandSearch.Score("zzz", "设置", "setting preferences") < 0
+-            && CommandSearch.Filter(cmdSeeds, "zzz", c => c.Title, c => c.Keywords).Count == 0
+-            && CommandSearch.Score("todo", "AI 额度", "ai quota token usage 额度 token 豆包 deepseek codex gemini") < 0);
++        // --- 一键安装目录规划与更新记录状态徽标 ---
++        string argSilent = Services.InstallLocationPlanner.BuildInstallArguments("7zip.7zip", @"D:\Apps\7-Zip", false);
