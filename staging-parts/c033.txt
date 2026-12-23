@@ -1,0 +1,125 @@
++            // 只有真正注册过图标的实例才执行 NIM_DELETE，避免测试/预览实例把正在运行的正式图标误删
++            if (_registerNativeIcon && _added && _hwnd != IntPtr.Zero)
++            {
++                var nid = BuildIconData(NIF_GUID);
++                Shell_NotifyIcon(NIM_DELETE, ref nid);
++                _added = false;
+             }
+         }
+         catch { }
+-        try
+-        {
+-            string? exe = Environment.ProcessPath;
+-            if (!string.IsNullOrEmpty(exe)) return Drawing.Icon.ExtractAssociatedIcon(exe);
+-        }
+-        catch { }
+-        return null;
+-    }
+-
+-    public void ShowBalloon(string title, string text)
+-    {
+-        try { _icon.ShowBalloonTip(2600, title, text, Forms.ToolTipIcon.None); } catch { }
+-    }
+-
+-    /// <summary>托盘菜单里的电量监控开关文案随状态切换。</summary>
+-    public void UpdateBatteryPauseLabel(bool paused)
+-    {
+-        try { _menu.UpdateBatteryPause(paused); } catch { }
+-    }
+-
+-    private void ShowMenuAt(Drawing.Point screenPx)
+-    {
+-        try
+-        {
+-            if (_menu.IsVisible) { _menu.HideMenu(); return; }
+-            _menu.ShowAt(screenPx.X, screenPx.Y);
+-        }
+-        catch { }
+-    }
+-
+-    internal TrayMenuWindow MenuForTest => _menu;
+-
+-    internal void ShowMenuAt(int screenPxX, int screenPxY) => _menu.ShowAt(screenPxX, screenPxY);
+-
+-    internal void HideMenu() => _menu.HideMenu();
+-
+-    public void Dispose()
+-    {
+-        try { _icon.Visible = false; } catch { }
+-        try { _icon.Dispose(); } catch { }
+-        try { _menuRequestProxy.Dispose(); } catch { }
+-        try { _menu.ForceClose(); } catch { }
+-        if (_ownsIcon)
+-        {
+-            try { _iconImage.Dispose(); } catch { }
+-        }
+-    }
+-}
+\ No newline at end of file
++        try { if (_source != null) { _source.RemoveHook(WndProc); _source.Dispose(); _source = null; } } catch { }
++        try { _menu?.ForceClose(); } catch { }
++        try { _iconImage?.Dispose(); } catch { }
++    }
++}
+diff --git a/src/Maxxing/Dialogs/InstallLocationDialog.cs b/src/Maxxing/Dialogs/InstallLocationDialog.cs
+new file mode 100644
+--- /dev/null
++++ b/src/Maxxing/Dialogs/InstallLocationDialog.cs
+@@ -0,0 +1,766 @@
++using System.Diagnostics;
++using System.IO;
++using System.Text;
++using System.Windows;
++using System.Windows.Controls;
++using System.Windows.Input;
++using System.Windows.Markup;
++using System.Windows.Media;
++using System.Windows.Media.Animation;
++using System.Windows.Media.Effects;
++using Maxxing.Models;
++using Maxxing.Services;
++
++namespace Maxxing.Dialogs;
++
++/// <summary>用户在「选择安装位置」弹窗里确认后的方案。</summary>
++public sealed record InstallLocationPlan(string Directory, bool Interactive, string InstallerType);
++
++/// <summary>
++/// 软件推荐「一键安装」前弹出的安装位置选择窗口。
++/// 默认优先选中非系统盘；显示每块盘的剩余空间与占用条；支持自定义目录与浏览文件夹；
++/// 允许在「静默按所选目录安装」和「打开官方安装向导亲手确认路径」之间切换。
++/// </summary>
++public sealed class InstallLocationDialog : Window
++{
++    public InstallLocationPlan? Result { get; private set; }
++
++    private readonly RecommendedApp _app;
++    private readonly List<DriveCard> _drives = new();
++    private string _selectedDriveRoot = "";
++    private bool _syncingPath;
++
++    private TextBox _txtPath = null!;
++    private TextBlock _txtPathHint = null!;
++    private TextBlock _txtError = null!;
++    private TextBlock _txtPathSummary = null!;
++
++    private Border _cardSilent = null!;
++    private Border _dotSilent = null!;
++    private Border _cardWizard = null!;
++    private Border _dotWizard = null!;
++    private bool _silentSelected = true;
++    private bool _userTouchedMode;
++
++    private Border _compatBox = null!;
++    private TextBlock _txtCompatTitle = null!;
++    private TextBlock _txtCompatBody = null!;
++    private string _installerType = "";
++    private bool _closed;
++
++    private sealed class DriveCard
++    {
++        public string Root = "";
++        public string Label = "";
++        public double TotalGb;
++        public double FreeGb;
++        public bool IsSystem;
