@@ -1,0 +1,68 @@
++                        $"「{app.Name}」已安装在你选的 {actual.DriveRoot} 盘上，不过安装器把目录放在了自己定义的位置：\n\n" +
++                        $"实际安装目录：\n{actual.Directory}\n\n你原本填写的是：\n{plan.Directory}\n\n要打开实际安装目录看看吗？",
++                        "打开实际目录", "知道了", DialogTone.Info);
++                    if (openFolder) OpenLocalFolderInExplorer(actual.Directory);
++                    await RefreshPicksPageAsync($"✔ {app.Name} 已安装到 {actual.DriveRoot}");
++                }
++                else
++                {
++                    string where = actual != null ? actual.Directory : plan.Directory;
++                    Dialogs.AppDialog.Success(this, "安装完成",
++                        $"{app.Name} 已安装完成！\n\n目标位置：\n{where}\n\n卡片状态与本机版本号已刷新。");
++                    await RefreshPicksPageAsync($"✔ {app.Name} 安装完成");
++                }
++            }
++            else
++            {
++                string tail = string.Join("\n", (res.StdErr + "\n" + res.StdOut)
++                    .Split('\n', StringSplitOptions.RemoveEmptyEntries)
++                    .Select(s => s.Trim())
++                    .Where(s => s.Length > 0)
++                    .TakeLast(8));
++                AppLog.Info($"软件推荐：winget 安装 {app.Name} 返回 ExitCode={res.ExitCode}（目标 {plan.Directory}）");
++                btnInstall.IsEnabled = true;
++                btnInstall.Content = app.HasRisk ? "⚠ 重试安装" : "重试安装";
++                TxtPicksSummary.Text = $"{app.Name} 安装未成功（退出码 {res.ExitCode}）";
++
++                bool locationRefused = !plan.Interactive &&
++                    ((tail.Contains("location", StringComparison.OrdinalIgnoreCase) || tail.Contains("安装位置") || tail.Contains("目录")) &&
++                     (tail.Contains("不支持") || tail.Contains("not support") || tail.Contains("不支持指定的") || tail.Contains("参数")));
++
++                if (locationRefused)
++                {
++                    bool retryWizard = Dialogs.AppDialog.Confirm(this, "该安装包不支持静默指定目录",
++                        $"「{app.Name}」的安装包不支持静默传 --location 参数（winget 退出码 {res.ExitCode}）。\n\n" +
++                        "我没有擅自去掉目录参数重试，所以它没有被装去 C 盘或其他默认位置。\n\n" +
++                        "点「改用安装向导重试」会弹出官方安装界面（已预填你选的目录），你可以手动指定安装路径。",
++                        "改用安装向导重试", "取消", DialogTone.Warn);
++                    if (retryWizard)
++                    {
++                        await ExecutePickInstallPlanAsync(app, btnInstall, plan with { Interactive = true });
++                        return;
++                    }
++                }
++                else
++                {
++                    Dialogs.AppDialog.Warn(this, "安装未完成",
++                        $"winget 返回退出码 {res.ExitCode}。\n\n" +
++                        (plan.Interactive ? "如果你刚才在安装向导里点了取消，软件不会被安装。\n\n" : "常见原因：网络下载超时、管理员授权被取消，或安装包不支持静默安装。\n\n") +
++                        $"输出摘要：\n{tail}\n\n" +
++                        "你也可以重新点「一键安装」选择「打开官方安装向导」，或点「官网」下载安装包。");
++                }
++                TxtPicksHint.Text = "安装未完成：可重新点「一键安装」换「打开官方安装向导」，或点「官网」下载。";
++            }
++        }
++        catch (Exception ex)
++        {
++            btnInstall.IsEnabled = true;
++            btnInstall.Content = "重试安装";
++            TxtPicksHint.Text = "安装异常：" + ex.Message;
++            Dialogs.AppDialog.Error(this, "安装异常", ex.Message);
++        }
++    }
++
++    private static void OpenLocalFolderInExplorer(string dir)
++    {
++        try
++        {
++            if (System.IO.Directory.Exists(dir))
