@@ -1,0 +1,102 @@
+     /// </summary>
+-    private bool TryAcquireSingleInstance()
++    private bool TryAcquireSingleInstance(int waitMilliseconds = 0)
+     {
+         string suffix = Storage.IsDevEdition ? ".Dev" : "";
+-        try
+-        {
+-            _instanceMutex = new Mutex(true, "Local\\Maxxing.SingleInstance" + suffix, out bool createdNew);
+-            if (!createdNew)
+-            {
+-                _instanceMutex.Dispose();
+-                _instanceMutex = null;
++        string mutexName = "Local\\Maxxing.SingleInstance" + suffix;
++        string showName = "Local\\Maxxing.ShowMain" + suffix;
++        string exitName = "Local\\Maxxing.GracefulExit" + suffix;
++
++        try
++        {
++            _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, showName);
++            _exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, exitName);
++
++            Mutex? mutex = new(false, mutexName);
++            bool acquired = false;
++            long deadline = Environment.TickCount64 + Math.Max(0, waitMilliseconds);
++            while (true)
++            {
++                int sliceMs = 0;
++                if (waitMilliseconds > 0)
++                {
++                    long remain = deadline - Environment.TickCount64;
++                    if (remain <= 0) break;
++                    sliceMs = (int)Math.Min(200, remain);
++                }
+                 try
+                 {
+-                    using var ev = EventWaitHandle.OpenExisting("Local\\Maxxing.ShowMain" + suffix);
+-                    ev.Set();
++                    if (mutex.WaitOne(sliceMs)) { acquired = true; break; }
+                 }
+-                catch { }
++                catch (AbandonedMutexException)
++                {
++                    // 旧进程被外部异常终止导致锁无人释放（abandoned），本进程接管锁继续运行
++                    acquired = true;
++                    break;
++                }
++                if (waitMilliseconds <= 0) break;
++            }
++
++            if (!acquired)
++            {
++                try { _showEvent.Set(); } catch { }
++                mutex.Dispose();
++                _showEvent.Dispose(); _showEvent = null;
++                _exitEvent.Dispose(); _exitEvent = null;
+                 Shutdown(0);
+                 return false;
+             }
+-            _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\Maxxing.ShowMain" + suffix);
++
++            _instanceMutex = mutex;
++            _instanceStopping = false;
+             var listener = new Thread(() =>
+             {
+                 try
+                 {
+-                    while (true)
++                    var handles = new WaitHandle[] { _showEvent!, _exitEvent! };
++                    while (!_instanceStopping)
+                     {
+-                        if (!_showEvent.WaitOne()) continue;
+-                        Dispatcher.BeginInvoke(new Action(() =>
++                        int idx = WaitHandle.WaitAny(handles, 1000);
++                        if (_instanceStopping) break;
++                        if (idx == 0)
+                         {
+-                            if (MainWindow is MainWindow mw) mw.ShowMainWindow();
+-                        }));
++                            Dispatcher.BeginInvoke(new Action(() =>
++                            {
++                                if (!_instanceStopping && MainWindow is MainWindow mw) mw.ShowMainWindow();
++                            }));
++                        }
++                        else if (idx == 1) // --exit 优雅退出指令
++                        {
++                            Dispatcher.BeginInvoke(new Action(() =>
++                            {
++                                if (!_instanceStopping && MainWindow is MainWindow mw) mw.ExitApplicationFromExternal();
++                            }));
++                        }
+                     }
+                 }
+                 catch { }
+             })
+-            { IsBackground = true, Name = "Maxxing.ShowMainListener" };
++            { IsBackground = true, Name = "Maxxing.SingleInstanceListener" };
+             listener.Start();
+             return true;
+         }
+         catch
+         {
+-            // 互斥量创建失败不阻塞正常启动
