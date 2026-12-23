@@ -1,0 +1,68 @@
+-            var grid = new Grid();
+-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
+-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+-
+-            var accent = new Border { Width = 3, Height = 24, CornerRadius = new CornerRadius(1.5), Background = Brush("#2F6BFF"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(-9, 0, 0, 0), Opacity = 0 };
+-            grid.Children.Add(accent);
+-
+-            var iconHost = new Border { Width = 32, Height = 32, CornerRadius = UiTokens.RadiusMd, Background = Brush("#EEF3FC"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+-            var icon = new TextBlock { Text = cmd.Glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = UiTokens.Body, Foreground = Brush("#5F6E8C"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+-            iconHost.Child = icon;
+-            Grid.SetColumn(iconHost, 0);
+-            grid.Children.Add(iconHost);
+-
+-            var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 10, 0) };
+-            var title = new TextBlock { Text = cmd.Title, FontSize = UiTokens.Body, FontWeight = FontWeights.SemiBold, Foreground = Brush("#1B2740"), TextTrimming = TextTrimming.CharacterEllipsis };
+-            var subtitle = new TextBlock { Text = cmd.Subtitle, FontSize = UiTokens.Micro, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+-            textStack.Children.Add(title);
+-            textStack.Children.Add(subtitle);
+-            Grid.SetColumn(textStack, 1);
+-            grid.Children.Add(textStack);
+-
+-            if (!string.IsNullOrEmpty(cmd.Shortcut))
+-            {
+-                var keyBadge = new Border { Background = Brush("#EEF3FC"), CornerRadius = UiTokens.RadiusSm, Padding = new Thickness(8, 3, 8, 3), VerticalAlignment = VerticalAlignment.Center };
+-                keyBadge.Child = new TextBlock { Text = cmd.Shortcut, FontSize = UiTokens.Micro, FontWeight = FontWeights.SemiBold, Foreground = Brush("#6F7E9A"), FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI") };
+-                Grid.SetColumn(keyBadge, 2);
+-                grid.Children.Add(keyBadge);
+-            }
+-
+-            row.Child = grid;
+-            int rowIndex = i;
+-            row.MouseEnter += (_, _) =>
+-            {
+-                if (_paletteOpen && rowIndex >= 0 && rowIndex < _commandFiltered.Count)
+-                {
+-                    _commandSelected = rowIndex;
+-                    ApplyCommandSelectionVisuals();
+-                }
+-            };
+-            row.MouseLeftButtonDown += (_, e) =>
+-            {
+-                e.Handled = true;
+-                if (rowIndex >= 0 && rowIndex < _commandFiltered.Count)
+-                {
+-                    _commandSelected = rowIndex;
+-                    ExecuteSelectedCommand();
+-                }
+-            };
+-            _commandRows.Add(new CommandRowRefs { Row = row, Accent = accent, IconHost = iconHost, Icon = icon, Title = title, Subtitle = subtitle });
+-            CommandListPanel.Children.Add(row);
+-        }
+-        if (TxtCommandCount != null) TxtCommandCount.Text = $"{_commandFiltered.Count} / {_paletteCommands.Count}";
+-        ApplyCommandSelectionVisuals();
+-        ScrollSelectedCommandIntoView();
+-    }
+-
+-    private void ApplyCommandSelectionVisuals()
+-    {
+-        for (int i = 0; i < _commandRows.Count; i++)
+-        {
+-            var r = _commandRows[i];
+-            bool sel = i == _commandSelected;
+-            r.Row.Background = sel ? Brush("#EAF1FF") : Brushes.Transparent;
+-            r.Row.BorderBrush = sel ? Brush("#B9CFFA") : Brushes.Transparent;
+-            r.Accent.Opacity = sel ? 1 : 0;
+-            r.IconHost.Background = sel ? Brush("#DCE9FF") : Brush("#EEF3FC");
+-            r.Icon.Foreground = sel ? Brush("#1E52D6") : Brush("#5F6E8C");

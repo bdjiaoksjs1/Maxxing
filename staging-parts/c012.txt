@@ -1,0 +1,112 @@
+-            r.Title.Foreground = sel ? Brush("#1E52D6") : Brush("#1B2740");
+-            r.Subtitle.Foreground = sel ? Brush("#476596") : Brush("#7F8CA6");
+-        }
+-    }
+-
+-    private void ScrollSelectedCommandIntoView()
+-    {
+-        if (_commandSelected < 0 || _commandSelected >= _commandRows.Count) return;
+-        try { _commandRows[_commandSelected].Row.BringIntoView(); } catch { }
+-    }
+-
+-    private void MoveCommandSelection(int delta)
+-    {
+-        if (_commandFiltered.Count == 0) return;
+-        int n = _commandFiltered.Count;
+-        _commandSelected = ((_commandSelected < 0 ? 0 : _commandSelected) + delta + n) % n;
+-        ApplyCommandSelectionVisuals();
+-        ScrollSelectedCommandIntoView();
+-    }
+-
+-    private bool HandleCommandPaletteKey(Key key)
+-    {
+-        if (!_paletteOpen) return false;
+-        if (key == Key.Escape) { CloseCommandPalette(); return true; }
+-        if (key == Key.Down) { MoveCommandSelection(1); return true; }
+-        if (key == Key.Up) { MoveCommandSelection(-1); return true; }
+-        if (key == Key.Enter) { ExecuteSelectedCommand(); return true; }
+-        return false;
+-    }
+-
+-    private void ExecuteSelectedCommand()
+-    {
+-        if (_commandSelected < 0 || _commandSelected >= _commandFiltered.Count) return;
+-        var cmd = _commandFiltered[_commandSelected];
+-        CloseCommandPalette();
+-        ExecutePaletteCommand(cmd.Id);
+-    }
+-
+-    private void ExecutePaletteCommand(string id)
+-    {
+-        if (id.StartsWith("nav:", StringComparison.Ordinal))
+-        {
+-            RadioButton? target = id switch
+-            {
+-                "nav:overview" => NavOverview,
+-                "nav:verified" => NavVerified,
+-                "nav:history" => NavHistory,
+-                "nav:green" => NavGreen,
+-                "nav:picks" => NavPicks,
+-                "nav:battery" => NavBattery,
+-                "nav:todo" => NavTodo,
+-                "nav:release" => NavRelease,
+-                "nav:layout" => NavLayout,
+-                "nav:usage" => NavUsage,
+-                "nav:timeuse" => NavTimeUse,
+-                "nav:settings" => NavSettings,
+-                "nav:about" => NavAbout,
+-                _ => null,
+-            };
+-            if (target != null) target.IsChecked = true;
+-            return;
+-        }
+-        switch (id)
+-        {
+-            case "act:rescan":
+-                if (!_isScanning && !_isUpdating) _ = RescanAsync(notifyCompletion: true);
+-                break;
+-            case "act:new-todo":
+-                NavTodo.IsChecked = true;
+-                Dispatcher.BeginInvoke(new Action(FocusTodoQuickAdd), DispatcherPriority.Input);
+-                break;
+-            case "act:battery-refresh":
+-                NavBattery.IsChecked = true;
+-                BatteryRefresh_Click(this, new RoutedEventArgs());
+-                break;
+-            case "act:usage-refresh":
+-                NavUsage.IsChecked = true;
+-                RefreshUsageData(silent: false);
+-                break;
+-            case "act:shortcuts":
+-                ShowShortcutHelp();
+-                break;
+-        }
+     }
+ 
+     // ==================== 使用时长：滑动选项指示器 ====================
+@@ -797,28 +469,33 @@
+             catch { }
+             greenTip.IsOpen = false;
+         }
+-        if (NavOverview != null) NavOverview.IsChecked = true;
+-        ShowPage(PageOverview);
+-        OpenCommandPalette();
+-        await Task.Delay(320);
+-        UpdateLayout();
+-        CaptureRootTo(System.IO.Path.Combine(dir, stem + "-palette" + ext));
+-        bool paletteExecuted = false;
+-        if (TxtCommandSearch != null)
+-        {
+-            TxtCommandSearch.Text = "todo";
+-            RefreshCommandList();
+-        }
+-        await Task.Delay(220);
+-        UpdateLayout();
+-        CaptureRootTo(System.IO.Path.Combine(dir, stem + "-palette-search" + ext));
+-        if (_commandFiltered.Count > 0 && _commandFiltered[0].Id == "nav:todo")
+-        {
+-            ExecuteSelectedCommand();
+-            await Task.Delay(220);
+-            paletteExecuted = CommandPaletteOverlay.Visibility != Visibility.Visible && NavTodo?.IsChecked == true;
+-        }
+-        if (!paletteExecuted) CloseCommandPalette();
