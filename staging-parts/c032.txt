@@ -1,0 +1,121 @@
++        return IntPtr.Zero;
++    }
++
+     private void RequestTrayMenu()
+     {
+-        long now = Environment.TickCount64;
+-        if (now - _lastMenuRequestTick < 250) return;
+-        _lastMenuRequestTick = now;
+-        ShowMenuAt(Forms.Cursor.Position);
+-    }
+-
+-    private static Drawing.Icon? LoadAppIcon()
+-    {
+-        try
+-        {
+-            var res = System.Windows.Application.GetResourceStream(new Uri(
+-#if DEV_EDITION
+-                "pack://application:,,,/Assets/app_dev.ico"
+-#else
+-                "pack://application:,,,/Assets/app.ico"
+-#endif
+-            ));
+-            if (res?.Stream != null)
+-            {
+-                using var s = res.Stream;
+-                return new Drawing.Icon(s);
++        // 部分触摸板/驱动会在一次右键同时发 WM_RBUTTONUP 和 WM_CONTEXTMENU，250ms 内合并为一次
++        var now = DateTime.UtcNow;
++        if ((now - _lastMenuRequestUtc).TotalMilliseconds < 250) return;
++        _lastMenuRequestUtc = now;
++
++        _menu.Dispatcher.InvokeAsync(() =>
++        {
++            if (_disposed) return;
++            if (_menu.IsVisible) { _menu.HideMenu(); return; }
++            NativePoint p;
++            GetCursorPos(out p);
++            _menu.UpdateBatteryPause(_batteryPaused);
++            _menu.ShowAt(p.X, p.Y);
++        });
++    }
++
++    [StructLayout(LayoutKind.Sequential)]
++    private struct NativePoint { public int X; public int Y; }
++
++    [StructLayout(LayoutKind.Sequential)]
++    private struct RECT { public int Left, Top, Right, Bottom; }
++
++    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
++    private struct NOTIFYICONIDENTIFIER
++    {
++        public int cbSize;
++        public IntPtr hWnd;
++        public uint uID;
++        public Guid guidItem;
++    }
++
++    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
++    private struct NOTIFYICONDATA
++    {
++        public int cbSize;
++        public IntPtr hWnd;
++        public uint uID;
++        public uint uFlags;
++        public uint uCallbackMessage;
++        public IntPtr hIcon;
++        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
++        public string szTip;
++        public uint dwState;
++        public uint dwStateMask;
++        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
++        public string szInfo;
++        public uint uTimeoutOrVersion;
++        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
++        public string szInfoTitle;
++        public uint dwInfoFlags;
++        public Guid guidItem;
++        public IntPtr hBalloonIcon;
++    }
++
++    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
++    private static extern bool Shell_NotifyIcon(uint dwMessage, ref NOTIFYICONDATA lpData);
++
++    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
++    private static extern int Shell_NotifyIconGetRect(ref NOTIFYICONIDENTIFIER identifier, out RECT iconLocation);
++
++    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
++    private static extern uint RegisterWindowMessage(string lpString);
++
++    [DllImport("user32.dll")]
++    private static extern bool GetCursorPos(out NativePoint lpPoint);
++
++    [DllImport("user32.dll")]
++    private static extern bool DestroyIcon(IntPtr hIcon);
++
++    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
++    private static extern IntPtr FindWindow(string? lpClassName, string lpWindowName);
++
++    internal Guid GuidForTest => _guid;
++    internal bool IsRegisteredNativeIconForTest => _registerNativeIcon && _added && !_disposed;
++
++    /// <summary>供 --tray-check 诊断命令使用：找到本版本消息窗口句柄并验证固定 GUID 图标是否在托盘中。</summary>
++    public static bool QueryEditionTrayIconInShell(out IntPtr hostHwnd)
++    {
++        bool isDev = Storage.IsDevEdition;
++        hostHwnd = FindWindow(null, HostWindowTitleFor(isDev));
++        return IsGuidIconPresentInShell(ResolveTrayGuid(isDev), hostHwnd);
++    }
++
++    internal TrayMenuWindow MenuForTest => _menu;
++
++    internal void ShowMenuAt(int x, int y) => _menu.ShowAt(x, y);
++
++    internal void HideMenu() => _menu.HideMenu();
++
++    public void Dispose()
++    {
++        if (_disposed) return;
++        _disposed = true;
++        try
++        {

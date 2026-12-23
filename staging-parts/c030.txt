@@ -1,0 +1,99 @@
+-        _menu = new TrayMenuWindow();
++    public TrayIconService(string tooltip) : this(tooltip, true) { }
++
++    /// <param name="registerTrayIcon">测试模式传 false：只保留消息窗口与自绘菜单供测试使用，绝不往真系统托盘注册图标。</param>
++    public TrayIconService(string tooltip, bool registerTrayIcon)
++    {
++        _registerNativeIcon = registerTrayIcon;
++        _tooltip = string.IsNullOrWhiteSpace(tooltip) ? "Maxxing" : tooltip;
++        _guid = EditionTrayGuid;
++        _dispatcher = System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
++
++        string packUri = Storage.IsDevEdition
++            ? "pack://application:,,,/Assets/app_dev.png"
++            : "pack://application:,,,/Assets/app.png";
++        string tempIco = Path.Combine(Path.GetTempPath(), $"maxxing-tray-{Guid.NewGuid():N}.ico");
++        try
++        {
++            var uri = new Uri(packUri);
++            using (var s = System.Windows.Application.GetResourceStream(uri)?.Stream)
++            {
++                if (s != null) BitmapToIcon(s, tempIco);
++            }
++            _iconImage = File.Exists(tempIco) ? new Icon(tempIco) : SystemIcons.Application;
++            _ = _iconImage.Handle;
++            // new Icon(tempIco) 持有文件句柄直到 Icon 释放；复制一份脱离临时文件的独立图标，并立即删除临时文件
++            var standalone = (Icon)_iconImage.Clone();
++            _iconImage.Dispose();
++            _iconImage = standalone;
++        }
++        catch
++        {
++            _iconImage = SystemIcons.Application;
++        }
++        finally
++        {
++            try { if (File.Exists(tempIco)) File.Delete(tempIco); } catch { }
++        }
++
++        // 创建隐藏的原生消息窗口（HWND）用于接收 Shell_NotifyIcon 的鼠标消息
++        var ps = new HwndSourceParameters(HostWindowTitleFor(Storage.IsDevEdition))
++        {
++            Width = 0,
++            Height = 0,
++            WindowStyle = 0,
++        };
++        _source = new HwndSource(ps);
++        _hwnd = _source.Handle;
++        _source.AddHook(WndProc);
++        _taskbarCreatedMsg = RegisterWindowMessage("TaskbarCreated");
++
++        _menu = new TrayMenuWindow { Owner = null };
++        _menu.ExitRequested += () => ExitRequested?.Invoke();
++        _menu.TodoRequested += () => TodoRequested?.Invoke();
++        _menu.ToggleBatteryRequested += () => ToggleBatteryRequested?.Invoke();
+         _menu.OpenRequested += () => OpenRequested?.Invoke();
+-        _menu.TodoRequested += () => TodoRequested?.Invoke();
++        _menu.SettingsRequested += () => SettingsRequested?.Invoke();
+         _menu.CheckUpdateRequested += () => CheckUpdateRequested?.Invoke();
+-        _menu.SettingsRequested += () => SettingsRequested?.Invoke();
+-        _menu.ToggleBatteryRequested += () => ToggleBatteryRequested?.Invoke();
+-        _menu.ExitRequested += () => ExitRequested?.Invoke();
+-
+-        // Win11 托盘图标右键时系统发来的是「请求上下文菜单」消息，WinForms 只有挂了 ContextMenuStrip 才会处理它；
+-        // 这里挂一个空菜单，在 Opening 里取消掉原生菜单，换成自绘的 WPF 菜单。
+-        _menuRequestProxy = new Forms.ContextMenuStrip();
+-        _menuRequestProxy.Opening += (_, e) =>
+-        {
+-            e.Cancel = true;
+-            RequestTrayMenu();
++
++        if (_registerNativeIcon) AddOrRefreshNativeIcon(NIM_ADD);
++    }
++
++    private static void BitmapToIcon(Stream stream, string outIcoPath)
++    {
++        using var bmp = new Bitmap(stream);
++        IntPtr hIcon = bmp.GetHicon();
++        try
++        {
++            using var icon = Icon.FromHandle(hIcon);
++            using var fs = new FileStream(outIcoPath, FileMode.Create, FileAccess.Write);
++            icon.Save(fs);
++        }
++        finally
++        {
++            DestroyIcon(hIcon);
++        }
++    }
++
++    private NOTIFYICONDATA BuildIconData(uint flags) => new()
++    {
++        cbSize = Marshal.SizeOf<NOTIFYICONDATA>(),
++        hWnd = _hwnd,
++        uID = IconUid,
++        uFlags = flags,
++        uCallbackMessage = (uint)WmTrayCallback,
++        hIcon = _iconImage?.Handle ?? IntPtr.Zero,
++        szTip = Truncate(_tooltip, 127),
++        szInfo = "",
