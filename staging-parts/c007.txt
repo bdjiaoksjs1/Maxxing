@@ -54,7 +54,7 @@
 +        finally
 +        {
 +            try { dlg?.Close(); } catch { }
-+        }
+         }
      }
  
 @@ -1794,7 +2103,7 @@

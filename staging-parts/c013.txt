@@ -1,0 +1,72 @@
++        if (NavFreeTier != null) NavFreeTier.IsChecked = true;
++        ShowPage(PageFreeTier);
++        await Task.Delay(650);
++        PageFreeTier.BeginAnimation(OpacityProperty, null);
++        PageFreeTier.Opacity = 1;
++        UpdateLayout();
++        CaptureRootTo(System.IO.Path.Combine(dir, stem + "-freetier" + ext));
++        bool freetierOk = PageFreeTier.Visibility == Visibility.Visible
++                          && FreeTierContentPanel?.Children.Count == 1
++                          && _freeTierBoardRoot != null
++                          && FreeTierContentPanel.Children.Contains(_freeTierBoardRoot)
++                          && !UsageContentPanel.Children.Contains(_freeTierBoardRoot)
++                          && IsFirstSidebarNavItem(NavFreeTier);
++        if (NavUsage != null) NavUsage.IsChecked = true;
++        ShowPage(PageUsage);
++        await Task.Delay(550);
++        PageUsage.BeginAnimation(OpacityProperty, null);
++        PageUsage.Opacity = 1;
++        UpdateLayout();
++        CaptureRootTo(System.IO.Path.Combine(dir, stem + "-usage" + ext));
++        if (NavHistory != null) NavHistory.IsChecked = true;
++        ShowPage(PageHistory);
++        await Task.Delay(900);
++        PageHistory.BeginAnimation(OpacityProperty, null);
++        PageHistory.Opacity = 1;
++        UpdateLayout();
++        CaptureRootTo(System.IO.Path.Combine(dir, stem + "-history" + ext));
+         if (NavTodo != null) NavTodo.IsChecked = true;
+         ShowPage(PageTodo);
+         await Task.Delay(500);
+@@ -849,6 +526,17 @@
+         await Task.Delay(380);
+         UpdateLayout();
+         CaptureRootTo(System.IO.Path.Combine(dir, stem + "-about" + ext));
+-        return paletteExecuted;
+-    }
+-}
+\ No newline at end of file
++        return freetierOk;
++    }
++
++    private static bool IsFirstSidebarNavItem(RadioButton? rb)
++    {
++        if (rb == null || LogicalTreeHelper.GetParent(rb) is not Panel panel) return false;
++        int idx = -1;
++        for (int i = 0; i < panel.Children.Count; i++)
++        {
++            if (ReferenceEquals(panel.Children[i], rb)) { idx = i; break; }
++        }
++        return idx == 0;
++    }
++}
+diff --git a/src/Maxxing/MainWindow.xaml b/src/Maxxing/MainWindow.xaml
+--- a/src/Maxxing/MainWindow.xaml
++++ b/src/Maxxing/MainWindow.xaml
+@@ -349,17 +349,22 @@
+             <Border Background="{DynamicResource GlassStrongBrush}" CornerRadius="{DynamicResource RadiusLg}" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" Padding="18,14" Margin="0,0,0,9">
+                 <Grid>
+                     <Grid.ColumnDefinitions>
+-                        <ColumnDefinition Width="48"/>
++                        <ColumnDefinition Width="54"/>
+                         <ColumnDefinition Width="*"/>
+                         <ColumnDefinition Width="Auto"/>
+                     </Grid.ColumnDefinitions>
+-                    <Border x:Name="hsCircle" Width="38" Height="38" CornerRadius="{DynamicResource RadiusMd}" Background="{DynamicResource SuccessSoftBrush}" HorizontalAlignment="Left" VerticalAlignment="Center">
+-                        <TextBlock x:Name="hsIcon" Text="&#xE930;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeTitle}" Foreground="{DynamicResource SuccessBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+-                    </Border>
++                    <Grid Width="44" Height="44" VerticalAlignment="Center" HorizontalAlignment="Left">
++                        <Border Background="{DynamicResource WhiteBrush}" CornerRadius="{DynamicResource RadiusMd}" BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1" Padding="4">
++                            <Image Source="{Binding Icon}" Width="34" Height="34" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
++                        </Border>
++                        <Border x:Name="hsBadgeBg" Width="17" Height="17" CornerRadius="9" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="{DynamicResource SuccessBrush}" BorderBrush="{DynamicResource WhiteBrush}" BorderThickness="1.5" Margin="0,0,-4,-3" ToolTip="{Binding ResultText}">

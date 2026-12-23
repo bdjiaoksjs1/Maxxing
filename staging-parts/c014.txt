@@ -1,0 +1,44 @@
++                            <TextBlock x:Name="hsIcon" Text="{Binding BadgeText}" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource WhiteBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-1,0,0"/>
++                        </Border>
++                    </Grid>
+                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                         <StackPanel Orientation="Horizontal">
+                             <TextBlock Text="{Binding Name}" FontSize="{DynamicResource FontSizeSubtitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="440"/>
+-                            <TextBlock Text="{Binding MethodText}" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextQuaternaryBrush}" Margin="12,4,0,0" VerticalAlignment="Center"/>
++                            <TextBlock Text="{Binding TimeText}" FontSize="{DynamicResource FontSizeMicro}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="12,4,0,0" VerticalAlignment="Center"/>
+                         </StackPanel>
+                         <TextBlock Text="{Binding Message}" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextQuaternaryBrush}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Message}"/>
+                         <TextBlock Text="{Binding Transition}" FontSize="{DynamicResource FontSizeCaption}" FontFamily="Consolas, Microsoft YaHei UI" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,3,0,0"/>
+@@ -373,15 +378,11 @@
+             </Border>
+             <DataTemplate.Triggers>
+                 <DataTrigger Binding="{Binding Success}" Value="False">
+-                    <Setter TargetName="hsCircle" Property="Background" Value="{DynamicResource DangerSoftBrush}"/>
+-                    <Setter TargetName="hsIcon" Property="Text" Value="&#xE783;"/>
+-                    <Setter TargetName="hsIcon" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
++                    <Setter TargetName="hsBadgeBg" Property="Background" Value="{DynamicResource DangerBrush}"/>
+                     <Setter TargetName="hsResult" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                 </DataTrigger>
+                 <DataTrigger Binding="{Binding WasCanceled}" Value="True">
+-                    <Setter TargetName="hsCircle" Property="Background" Value="{DynamicResource WarningSoftBrush}"/>
+-                    <Setter TargetName="hsIcon" Property="Text" Value="&#xE7BA;"/>
+-                    <Setter TargetName="hsIcon" Property="Foreground" Value="{DynamicResource WarningBrush}"/>
++                    <Setter TargetName="hsBadgeBg" Property="Background" Value="{DynamicResource WarningBrush}"/>
+                     <Setter TargetName="hsResult" Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+                 </DataTrigger>
+             </DataTemplate.Triggers>
+@@ -655,6 +656,9 @@
+                     <!-- 导航 -->
+                     <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,2,0,0">
+                         <StackPanel Margin="0,0,0,6">
++                            <RadioButton x:Name="NavFreeTier" Style="{StaticResource NavRadio}" Tag="&#xE7C1;" Checked="Nav_Checked" ToolTip="AI额度白嫖榜">
++                                <TextBlock Text="AI额度白嫖榜" FontSize="14"/>
++                            </RadioButton>
+                             <TextBlock x:Name="NavGroupOverview" Style="{StaticResource NavGroupLabel}" Text="概览" Margin="24,4,0,2"/>
+                             <RadioButton x:Name="NavOverview" Style="{StaticResource NavRadio}" Tag="&#xE80F;" Checked="Nav_Checked" ToolTip="总览（Ctrl+1）">
+                                 <TextBlock Text="总览"/>
+@@ -771,15 +775,6 @@
+ 
+                 <!-- 标题栏（可拖动） -->
+                 <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+-                    <Button x:Name="BtnCommandPalette" Style="{StaticResource CommandChipButton}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="18,0,0,0" Click="CommandPaletteChip_Click" ToolTip="搜索页面与常用操作（Ctrl+K）">
