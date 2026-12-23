@@ -34,18 +34,27 @@ public partial class App : Application
             return;
         }
 
-        // 托盘固定 GUID 诊断：查询当前版本固定 GUID 图标是否存在于系统通知区域
+        // 托盘固定 GUID 诊断：不仅查图标是否存在，还校验 Shell 缓存的 IconSnapshot 是否为本软件品牌色（防止再出现“found=True 但显示通用默认图标”的漏检）
         if (e.Args.Any(a => a == "--tray-check"))
         {
             bool present = TrayIconService.QueryEditionTrayIconInShell(out IntPtr hostHwnd);
-            string report = $"guid={TrayIconService.EditionTrayGuid}\nhostHwnd=0x{hostHwnd.ToInt64():X}\nfound={present}\ndataDir={Storage.DataDir}\nisolatedDataDir={Storage.IsIsolatedDataDir}\n";
+            bool isDev = Storage.IsDevEdition;
+            using var selfIc = TrayIconService.LoadBrandIcon(isDev, out bool selfFallback, out string selfSrc);
+            bool selfBrandOk = !selfFallback && TrayIconService.MatchesBrandColors(selfIc, isDev);
+            bool hasSnap = TrayIconService.TryReadShellIconSnapshotColor(TrayIconService.EditionTrayGuid, out int sBlue, out int sRed, out string snapDetail);
+            bool snapBrandOk = hasSnap && (isDev ? sRed > 20 : sBlue > 20);
+            bool ok = present && selfBrandOk && (!hasSnap || snapBrandOk);
+            string report = $"guid={TrayIconService.EditionTrayGuid}\nhostHwnd=0x{hostHwnd.ToInt64():X}\nfound={present}\n" +
+                            $"selfBrandOk={selfBrandOk}\nselfIconSource={selfSrc}\nsnapshotFound={hasSnap}\nsnapshotBrandOk={snapBrandOk}\n" +
+                            $"snapBlueMinusRed={sBlue}\nsnapRedMinusBlue={sRed}\nsnapDetail={snapDetail}\nok={ok}\n" +
+                            $"dataDir={Storage.DataDir}\nisolatedDataDir={Storage.IsIsolatedDataDir}\n";
             string? outFile = e.Args.SkipWhile(a => a != "--out").Skip(1).FirstOrDefault();
             if (!string.IsNullOrEmpty(outFile))
             {
                 try { File.WriteAllText(outFile, report); } catch { }
             }
             try { Console.Out.Write(report); Console.Out.Flush(); } catch { }
-            Shutdown(present ? 0 : 2);
+            Shutdown(ok ? 0 : 2);
             return;
         }
 
@@ -1003,6 +1012,27 @@ public partial class App : Application
 
             Check("重启互斥锁策略：--restarted 最多等待 8 秒重试（不允许无限等也不允许 0 秒免锁）",
                 App.RestartMutexWaitMilliseconds == 8000);
+
+            // --- 托盘品牌图标防退化断言（防止 GetHicon/临时 ico 失败静默变成 SystemIcons.Application） ---
+            using (var devIc = TrayIconService.LoadBrandIcon(true, out bool devFb, out string devSrc))
+            {
+                Check("托盘品牌图标：开发版从嵌入资源加载成功且为红色品牌图标（非默认灰白窗口图标）",
+                    !devFb && devIc.Width >= 16 && TrayIconService.MatchesBrandColors(devIc, true));
+            }
+            using (var stIc = TrayIconService.LoadBrandIcon(false, out bool stFb, out string stSrc))
+            {
+                Check("托盘品牌图标：稳定版从嵌入资源加载成功且为蓝色品牌图标（非默认灰白窗口图标）",
+                    !stFb && stIc.Width >= 16 && TrayIconService.MatchesBrandColors(stIc, false));
+            }
+            Check("托盘颜色自检能准确识别系统默认窗口图标（不会被误判为品牌图标）",
+                !TrayIconService.MatchesBrandColors(System.Drawing.SystemIcons.Application, true) &&
+                !TrayIconService.MatchesBrandColors(System.Drawing.SystemIcons.Application, false));
+
+            using (var guardTray = new TrayIconService("Maxxing", registerTrayIcon: true))
+            {
+                Check("测试进程硬性防护：即使在测试中显式传 registerTrayIcon=true，TrayIconService 也绝不注册真系统托盘",
+                    Storage.IsTestMode && !guardTray.IsRegisteredNativeIconForTest);
+            }
         }
         finally
         {
