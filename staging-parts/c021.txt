@@ -1,0 +1,70 @@
+         foreach (var c in _picksAll.Select(a => a.Category).Distinct())
+             if (!cats.Contains(c)) cats.Add(c);
+         if (!cats.Contains(_pickCategory)) _pickCategory = "全部推荐";
+@@ -5159,7 +5250,6 @@
+         IEnumerable<RecommendedApp> query = _pickCategory switch
+         {
+             "全部推荐" => _picksAll,
+-            "未安装可尝试" => _picksAll.Where(a => !a.IsInstalled),
+             _ => _picksAll.Where(a => a.Category == _pickCategory),
+         };
+         var shown = query.OrderBy(a => a.IsInstalled ? 1 : 0).ToList();
+@@ -5167,12 +5257,12 @@
+         int uninstalled = _picksAll.Count - installed;
+         TxtPicksSummary.Text = uninstalled == 0
+             ? $"共整理 {_picksAll.Count} 款工具 · 本机已全部安装"
+-            : $"共整理 {_picksAll.Count} 款同方向口碑工具 · 本机已装 {installed} 款 · 还有 {uninstalled} 款新工具值得一试";
+-        TxtPicksHint.Text = $"当前筛选：{_pickCategory}（{shown.Count} 款）· 未安装的新工具优先排在前面，可一键安装或复制 winget 命令"
++            : $"共整理 {_picksAll.Count} 款口碑工具 · 本机已装 {installed} 款 · 未安装 {uninstalled} 款";
++        TxtPicksHint.Text = $"当前筛选：{_pickCategory}（{shown.Count} 款）· 「一键安装」会先让你选择安装盘和目录，也可点「官网」自行下载"
+                             + (_picksScanSummary.Length > 0 ? $" · 扫描范围：{_picksScanSummary}" : "")
+                             + $" · {DateTime.Now:HH:mm:ss}";
+         if (TxtPicksChip != null)
+-            TxtPicksChip.Text = $"{_picksAll.Count} 款工具 · {uninstalled} 款新工具可试";
++            TxtPicksChip.Text = $"{_picksAll.Count} 款工具 · 已装 {installed} 款";
+         PicksListPanel.Children.Clear();
+         foreach (var app in shown) PicksListPanel.Children.Add(BuildPickCard(app));
+     }
+@@ -5208,20 +5298,24 @@
+         Grid.SetColumn(titleBox, 1);
+         head.Children.Add(titleBox);
+ 
+-        var state = new Border
+-        {
+-            Background = new SolidColorBrush(app.IsInstalled ? Color.FromRgb(226, 246, 238) : Color.FromRgb(232, 240, 255)),
+-            CornerRadius = UiTokens.RadiusSm, Padding = new Thickness(8, 3, 8, 3), VerticalAlignment = VerticalAlignment.Top
+-        };
+-        state.Child = new TextBlock
+-        {
+-            Text = app.IsInstalled ? (app.InstalledVersion.Length > 0 ? "v" + app.InstalledVersion : "已安装") : "未安装 · 值得一试",
+-            FontSize = UiTokens.Micro, FontWeight = FontWeights.SemiBold,
+-            Foreground = new SolidColorBrush(app.IsInstalled ? Color.FromRgb(14, 143, 99) : Color.FromRgb(47, 107, 255)),
+-            ToolTip = app.IsInstalled ? app.VersionLine : "本机暂未安装这款工具。已检查卸载注册表、MSI、Store 应用、快捷方式、运行进程与常用绿色版目录；如果是放在冷门目录的绿色版，也可手动定位 exe。"
+-        };
+-        Grid.SetColumn(state, 2);
+-        head.Children.Add(state);
++        // 未安装的不再显示「未安装 · 值得一试」标签；仅已安装软件在右上角标绿色版本号。
++        if (app.IsInstalled)
++        {
++            var state = new Border
++            {
++                Background = new SolidColorBrush(Color.FromRgb(226, 246, 238)),
++                CornerRadius = UiTokens.RadiusSm, Padding = new Thickness(8, 3, 8, 3), VerticalAlignment = VerticalAlignment.Top
++            };
++            state.Child = new TextBlock
++            {
++                Text = app.InstalledVersion.Length > 0 ? "v" + app.InstalledVersion : "已安装",
++                FontSize = UiTokens.Micro, FontWeight = FontWeights.SemiBold,
++                Foreground = new SolidColorBrush(Color.FromRgb(14, 143, 99)),
++                ToolTip = app.VersionLine
++            };
++            Grid.SetColumn(state, 2);
++            head.Children.Add(state);
++        }
+         root.Children.Add(head);
+ 
+         root.Children.Add(new TextBlock
+@@ -5267,123 +5361,158 @@
+             {
+                 Content = app.HasRisk ? "⚠ 一键安装" : "一键安装",
+                 Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 6, 6),
