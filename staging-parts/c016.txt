@@ -1,0 +1,56 @@
+@@ -1624,6 +1619,13 @@
+ 
+                                 <StackPanel x:Name="UsageContentPanel"/>
+                             </StackPanel>
++                        </ScrollViewer>
++                    </Grid>
++
++                    <!-- ==================== AI额度白嫖榜（独立页面，左侧导航第一位） ==================== -->
++                    <Grid x:Name="PageFreeTier" Visibility="Collapsed">
++                        <ScrollViewer VerticalScrollBarVisibility="Auto">
++                            <StackPanel x:Name="FreeTierContentPanel" Margin="30,12,30,32"/>
+                         </ScrollViewer>
+                     </Grid>
+ 
+@@ -2834,63 +2836,6 @@
+                 </StackPanel>
+             </Border>
+ 
+-            <!-- ==================== 快速指令面板（Ctrl+K） ==================== -->
+-            <Grid x:Name="CommandPaletteOverlay" Grid.ColumnSpan="2" Visibility="Collapsed" Opacity="0" Background="#73101A33" Panel.ZIndex="95" MouseLeftButtonDown="CommandPaletteBackdrop_MouseDown">
+-                <Border x:Name="CommandPaletteCard" Width="600" MaxHeight="510" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="{DynamicResource RadiusXl}" Background="{DynamicResource FillHoverBrush}" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" MouseLeftButtonDown="CommandPaletteCard_MouseDown" RenderTransformOrigin="0.5,0.5">
+-                    <Border.RenderTransform>
+-                        <TransformGroup>
+-                            <ScaleTransform x:Name="CommandPaletteScale" ScaleX="1" ScaleY="1"/>
+-                            <TranslateTransform x:Name="CommandPaletteShift" Y="0"/>
+-                        </TransformGroup>
+-                    </Border.RenderTransform>
+-                    <Border.Effect>
+-                        <DropShadowEffect BlurRadius="44" ShadowDepth="14" Direction="270" Opacity="0.30" Color="#0A1428"/>
+-                    </Border.Effect>
+-                    <Grid>
+-                        <Grid.RowDefinitions>
+-                            <RowDefinition Height="Auto"/>
+-                            <RowDefinition Height="Auto"/>
+-                            <RowDefinition Height="*"/>
+-                            <RowDefinition Height="Auto"/>
+-                        </Grid.RowDefinitions>
+-
+-                        <Grid Margin="18,14,14,11">
+-                            <Grid.ColumnDefinitions>
+-                                <ColumnDefinition Width="32"/>
+-                                <ColumnDefinition Width="*"/>
+-                                <ColumnDefinition Width="Auto"/>
+-                            </Grid.ColumnDefinitions>
+-                            <TextBlock Text="&#xE721;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeTitle}" Foreground="{DynamicResource BrandBrush}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+-                            <Grid Grid.Column="1" Margin="4,0,12,0">
+-                                <TextBox x:Name="TxtCommandSearch" Background="Transparent" BorderThickness="0" FontSize="{DynamicResource FontSizeTitle}" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" Height="38" VerticalContentAlignment="Center" Padding="0" CaretBrush="#2F6BFF" SelectionBrush="#9DBEFF" FocusVisualStyle="{x:Null}" TextChanged="TxtCommandSearch_TextChanged"/>
+-                                <TextBlock x:Name="CommandSearchPlaceholder" Text="跳转到页面，或输入操作…" FontSize="{DynamicResource FontSizeTitle}" Foreground="{DynamicResource TextQuaternaryBrush}" VerticalAlignment="Center" IsHitTestVisible="False"/>
+-                            </Grid>
+-                            <Border Grid.Column="2" Background="{DynamicResource FillHoverBrush}" CornerRadius="{DynamicResource RadiusSm}" Padding="7,3" VerticalAlignment="Center">
+-                                <TextBlock Text="Esc" FontSize="{DynamicResource FontSizeMicro}" FontWeight="SemiBold" Foreground="{DynamicResource TextTertiaryBrush}"/>
+-                            </Border>
+-                        </Grid>
+-
+-                        <Border Grid.Row="1" Height="1" Background="{DynamicResource FillSubtleBrush}"/>
+-
