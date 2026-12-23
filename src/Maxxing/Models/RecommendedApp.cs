@@ -15,7 +15,7 @@ public sealed class RecommendedApp
     public string WingetId { get; set; } = "";
     public string Publisher { get; set; } = "";
     public string License { get; set; } = "";
-    /// <summary>风险等级：空 / 中 / 高。高风险工具会展示风险徽标，复制安装命令前二次确认。</summary>
+    /// <summary>风险等级：空 / 中 / 高。带风险的工具展示风险徽标，并在「一键安装」选盘弹窗中明确提示确认。</summary>
     public string RiskLevel { get; set; } = "";
     public string RiskNote { get; set; } = "";
     public string Glyph { get; set; } = "\uE735";

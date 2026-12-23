@@ -54,6 +54,8 @@ public sealed class AppSettings
     public bool BatteryMonitorPaused { get; set; }
     /// <summary>上次停留在哪个导航页（启动时恢复）。</summary>
     public string LastPage { get; set; } = "";
+    /// <summary>上次「一键安装」用户选择的安装目录，下次打开选盘弹窗时默认沿用对应盘符。</summary>
+    public string LastInstallDir { get; set; } = "";
     /// <summary>待办页上次停留的视图（smart:* 或 list:*）。</summary>
     public string TodoLastView { get; set; } = "";
 }
@@ -69,16 +71,19 @@ public sealed class HistoryEntry
     public string Message { get; set; } = "";
     public double DurationSeconds { get; set; }
     /// <summary>更新方式，例如 "winget"。</summary>
+    /// <summary>更新引擎标识（如 winget）；不在界面单独展示。</summary>
     public string Engine { get; set; } = "";
+    /// <summary>记录更新时的主程序路径，用于更新记录页直接显示该软件的真实图标。</summary>
+    public string IconPath { get; set; } = "";
+    /// <summary>运行时解析出的真实图标，不写入 history.json。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public System.Windows.Media.ImageSource? Icon { get; set; }
 
     public string TimeText => Time.ToString("MM-dd HH:mm:ss");
     public string Transition => $"{FromVersion} → {ToVersion}";
     public bool WasCanceled => !Success && Message.Contains("取消", StringComparison.Ordinal);
     public string ResultText => Success ? "成功" : WasCanceled ? "已取消" : "失败";
-    public string ResultSummary => $"{ResultText} · {TimeText}";
-    public string ResultClock => $"{ResultText} · {Time:HH:mm:ss}";
-    public string DurationText => DurationSeconds < 60 ? $"{DurationSeconds:0.0} 秒" : $"{DurationSeconds / 60:0.#} 分钟";
-    public string MethodText => string.IsNullOrEmpty(Id) ? $"更新方式：{(Engine.Length > 0 ? Engine : "winget")}" : $"更新方式：{(Engine.Length > 0 ? Engine : "winget")}（{Id}）";
+    public string BadgeText => Success ? "✓" : WasCanceled ? "!" : "✕";
     public bool CanRetry => !Success && !WasCanceled && Id.Length > 0;
     public string DateGroup => Time.Date == DateTime.Today ? $"今天 · {Time:MM-dd}" : Time.Date == DateTime.Today.AddDays(-1) ? $"昨天 · {Time:MM-dd}" : Time.ToString("yyyy-MM-dd");
 }
@@ -129,13 +134,92 @@ public static class Storage
 #if DEV_EDITION
     public const bool IsDevEdition = true;
     public const string EditionName = "开发版";
-    /// <summary>开发版使用独立数据目录，首次运行是全新空白状态，不会读取或迁移正常版与本机旧数据。</summary>
-    public static string DataDir { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaxxingDev");
 #else
     public const bool IsDevEdition = false;
     public const string EditionName = "正常版";
-    public static string DataDir { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Maxxing");
 #endif
+
+    private static readonly (string DataDir, bool Isolated) ResolvedData = ResolveDataDir(
+        IsDevEdition,
+        Environment.GetCommandLineArgs().Skip(1).ToArray(),
+        Environment.GetEnvironmentVariable("MAXXING_DATA_DIR"),
+        Path.GetTempPath(),
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+
+    /// <summary>
+    /// 开发版使用独立数据目录（MaxxingDev），正常版使用 Maxxing。
+    /// 任何测试参数（*-ui-test / *-test / --selftest / --unittest 等）都会自动隔离到独立临时数据目录（末尾仍叫 MaxxingDev / Maxxing），
+    /// 绝不读写真实的 %LOCALAPPDATA%\MaxxingDev 或 %LOCALAPPDATA%\Maxxing；也可用 --data-dir &lt;目录&gt; 或环境变量 MAXXING_DATA_DIR 显式指定。
+    /// </summary>
+    public static string DataDir => ResolvedData.DataDir;
+
+    /// <summary>当前是否运行在隔离数据目录中（测试自动隔离，或通过 --data-dir / MAXXING_DATA_DIR 指定）。</summary>
+    public static bool IsIsolatedDataDir => ResolvedData.Isolated;
+
+    /// <summary>当前进程是否处于自动化测试模式（用于跳过真实托盘注册、强制关窗退出）。</summary>
+    public static bool IsTestMode => IsTestModeForArgs(Environment.GetCommandLineArgs().Skip(1));
+
+    /// <summary>判断单个命令行参数是否是测试模式开关（明确排除 --restarted / --background / --exit / --data-dir 等正常参数）。</summary>
+    public static bool IsTestFlag(string? arg)
+    {
+        if (string.IsNullOrWhiteSpace(arg)) return false;
+        if (arg.Equals("--selftest", StringComparison.OrdinalIgnoreCase)) return true;
+        if (arg.Equals("--unittest", StringComparison.OrdinalIgnoreCase)) return true;
+        if (arg.Equals("--layout-roundtrip", StringComparison.OrdinalIgnoreCase)) return true;
+        if (arg.Equals("--test-mode", StringComparison.OrdinalIgnoreCase)) return true;
+        if (arg.Contains("-ui-test", StringComparison.OrdinalIgnoreCase)) return true;
+        if (arg.EndsWith("-test", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    public static bool IsTestModeForArgs(IEnumerable<string> args) => args.Any(IsTestFlag);
+
+    public static (string DataDir, bool Isolated) ResolveDataDir(
+        bool isDev, IEnumerable<string> args, string? envOverrideDir, string tempBaseDir, string localAppDataDir)
+    {
+        string leaf = isDev ? "MaxxingDev" : "Maxxing";
+        string? explicitDir = null;
+        var list = args.ToList();
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Equals("--data-dir", StringComparison.OrdinalIgnoreCase) && i + 1 < list.Count && !string.IsNullOrWhiteSpace(list[i + 1]))
+            {
+                explicitDir = list[i + 1].Trim().Trim('"');
+                break;
+            }
+            if (list[i].StartsWith("--data-dir=", StringComparison.OrdinalIgnoreCase))
+            {
+                explicitDir = list[i].Substring("--data-dir=".Length).Trim().Trim('"');
+                break;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(explicitDir) || !string.IsNullOrWhiteSpace(envOverrideDir))
+        {
+            string chosen = (!string.IsNullOrWhiteSpace(explicitDir) ? explicitDir : envOverrideDir)!.Trim().Trim('"');
+            try
+            {
+                string full = Path.GetFullPath(chosen);
+                Directory.CreateDirectory(full);
+                return (full, true);
+            }
+            catch
+            {
+                // 显式目录不可用时回落到测试隔离目录或默认目录，避免启动即崩溃
+            }
+        }
+
+        if (IsTestModeForArgs(list))
+        {
+            string root = string.IsNullOrWhiteSpace(tempBaseDir) ? Path.GetTempPath() : tempBaseDir;
+            string testDir = Path.Combine(root, "MaxxingTestRuns", "run-" + Guid.NewGuid().ToString("N")[..12], leaf);
+            try { Directory.CreateDirectory(testDir); } catch { }
+            return (testDir, true);
+        }
+
+        string defaultDir = Path.Combine(localAppDataDir, leaf);
+        return (defaultDir, false);
+    }
 
     private static readonly JsonSerializerOptions Opt = new()
     {

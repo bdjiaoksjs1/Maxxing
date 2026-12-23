@@ -349,17 +349,22 @@
             <Border Background="{DynamicResource GlassStrongBrush}" CornerRadius="{DynamicResource RadiusLg}" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" Padding="18,14" Margin="0,0,0,9">
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="48"/>
+                        <ColumnDefinition Width="54"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <Border x:Name="hsCircle" Width="38" Height="38" CornerRadius="{DynamicResource RadiusMd}" Background="{DynamicResource SuccessSoftBrush}" HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock x:Name="hsIcon" Text="&#xE930;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeTitle}" Foreground="{DynamicResource SuccessBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
+                    <Grid Width="44" Height="44" VerticalAlignment="Center" HorizontalAlignment="Left">
+                        <Border Background="{DynamicResource WhiteBrush}" CornerRadius="{DynamicResource RadiusMd}" BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1" Padding="4">
+                            <Image Source="{Binding Icon}" Width="34" Height="34" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        </Border>
+                        <Border x:Name="hsBadgeBg" Width="17" Height="17" CornerRadius="9" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="{DynamicResource SuccessBrush}" BorderBrush="{DynamicResource WhiteBrush}" BorderThickness="1.5" Margin="0,0,-4,-3" ToolTip="{Binding ResultText}">
+                            <TextBlock x:Name="hsIcon" Text="{Binding BadgeText}" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource WhiteBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-1,0,0"/>
+                        </Border>
+                    </Grid>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{Binding Name}" FontSize="{DynamicResource FontSizeSubtitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="440"/>
-                            <TextBlock Text="{Binding MethodText}" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextQuaternaryBrush}" Margin="12,4,0,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding TimeText}" FontSize="{DynamicResource FontSizeMicro}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="12,4,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
                         <TextBlock Text="{Binding Message}" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextQuaternaryBrush}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Message}"/>
                         <TextBlock Text="{Binding Transition}" FontSize="{DynamicResource FontSizeCaption}" FontFamily="Consolas, Microsoft YaHei UI" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,3,0,0"/>
@@ -373,15 +378,11 @@
             </Border>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Success}" Value="False">
-                    <Setter TargetName="hsCircle" Property="Background" Value="{DynamicResource DangerSoftBrush}"/>
-                    <Setter TargetName="hsIcon" Property="Text" Value="&#xE783;"/>
-                    <Setter TargetName="hsIcon" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                    <Setter TargetName="hsBadgeBg" Property="Background" Value="{DynamicResource DangerBrush}"/>
                     <Setter TargetName="hsResult" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding WasCanceled}" Value="True">
-                    <Setter TargetName="hsCircle" Property="Background" Value="{DynamicResource WarningSoftBrush}"/>
-                    <Setter TargetName="hsIcon" Property="Text" Value="&#xE7BA;"/>
-                    <Setter TargetName="hsIcon" Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+                    <Setter TargetName="hsBadgeBg" Property="Background" Value="{DynamicResource WarningBrush}"/>
                     <Setter TargetName="hsResult" Property="Foreground" Value="{DynamicResource WarningBrush}"/>
                 </DataTrigger>
             </DataTemplate.Triggers>
@@ -655,6 +656,9 @@
                     <!-- 导航 -->
                     <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,2,0,0">
                         <StackPanel Margin="0,0,0,6">
+                            <RadioButton x:Name="NavFreeTier" Style="{StaticResource NavRadio}" Tag="&#xE7C1;" Checked="Nav_Checked" ToolTip="AI额度白嫖榜">
+                                <TextBlock Text="AI额度白嫖榜" FontSize="14"/>
+                            </RadioButton>
                             <TextBlock x:Name="NavGroupOverview" Style="{StaticResource NavGroupLabel}" Text="概览" Margin="24,4,0,2"/>
                             <RadioButton x:Name="NavOverview" Style="{StaticResource NavRadio}" Tag="&#xE80F;" Checked="Nav_Checked" ToolTip="总览（Ctrl+1）">
                                 <TextBlock Text="总览"/>
@@ -771,15 +775,6 @@
 
                 <!-- 标题栏（可拖动） -->
                 <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
-                    <Button x:Name="BtnCommandPalette" Style="{StaticResource CommandChipButton}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="18,0,0,0" Click="CommandPaletteChip_Click" ToolTip="搜索页面与常用操作（Ctrl+K）">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#xE721;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeCaption}" VerticalAlignment="Center"/>
-                            <TextBlock Text="快速跳转" FontSize="{DynamicResource FontSizeCaption}" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                            <Border Background="#66E8EEF9" CornerRadius="{DynamicResource RadiusSm}" Padding="5,1" Margin="8,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="Ctrl K" FontSize="{DynamicResource FontSizeMicro}" FontWeight="SemiBold" Foreground="{DynamicResource TextTertiaryBrush}"/>
-                            </Border>
-                        </StackPanel>
-                    </Button>
                     <StackPanel x:Name="TopBarButtons" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0">
                         <Button Style="{StaticResource WinBtn}" Click="Min_Click"><TextBlock Text="&#xE921;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeMicro}"/></Button>
                         <Button Style="{StaticResource WinBtn}" Click="Max_Click"><TextBlock x:Name="BtnMaxIcon" Text="&#xE922;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeMicro}"/></Button>
@@ -1411,7 +1406,7 @@
                                             </Border>
                                             <TextBlock Style="{StaticResource InfoHint}" FontSize="{DynamicResource FontSizeSubtitle}" Margin="10,6,0,0" VerticalAlignment="Center">
                                                 <TextBlock.ToolTip>
-                                                    <ToolTip Style="{StaticResource CapsuleToolTip}" Content="覆盖文件磁盘、卸载系统、效率传输、看图设计、音乐阅读、科研工具 6 个方向共 32 款口碑工具。未安装的新工具排在前面，标「未安装 · 值得一试」，支持一键通过 winget 安装、复制安装命令或访问官网；已装软件显示本机真实版本号。"/>
+                                                    <ToolTip Style="{StaticResource CapsuleToolTip}" Content="覆盖文件磁盘、卸载系统、效率传输、看图设计、音乐阅读、科研工具 6 个方向共 32 款口碑工具。未安装的新工具排在前面，支持「一键安装」（先选择安装在哪个盘和目录）或去「官网」下载；已装软件显示本机真实版本号。"/>
                                                 </TextBlock.ToolTip>
                                             </TextBlock>
                                         </StackPanel>
@@ -1426,7 +1421,7 @@
                                         </Grid.ColumnDefinitions>
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock x:Name="TxtPicksSummary" Text="正在检查本机安装情况…" FontSize="{DynamicResource FontSizeTitle}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                            <TextBlock x:Name="TxtPicksHint" Text="按用途筛选；综合卸载注册表、MSI、Store 应用、快捷方式、运行进程与常用绿色版目录检测，没找到可点卡片里的「手动定位 exe…」" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="TxtPicksHint" Text="按用途筛选；综合卸载注册表、MSI、Store 应用、快捷方式、运行进程与常用绿色版目录检测；未安装的软件点「一键安装」会先让你选安装盘和目录" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,5,0,0" TextWrapping="Wrap"/>
                                         </StackPanel>
                                         <Button Grid.Column="1" Style="{StaticResource GhostButton}" Content="重新检测" Click="PicksRefresh_Click" Padding="16,9" VerticalAlignment="Center"/>
                                     </Grid>
@@ -1624,6 +1619,13 @@
 
                                 <StackPanel x:Name="UsageContentPanel"/>
                             </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+
+                    <!-- ==================== AI额度白嫖榜（独立页面，左侧导航第一位） ==================== -->
+                    <Grid x:Name="PageFreeTier" Visibility="Collapsed">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="FreeTierContentPanel" Margin="30,12,30,32"/>
                         </ScrollViewer>
                     </Grid>
 
@@ -2834,63 +2836,6 @@
                 </StackPanel>
             </Border>
 
-            <!-- ==================== 快速指令面板（Ctrl+K） ==================== -->
-            <Grid x:Name="CommandPaletteOverlay" Grid.ColumnSpan="2" Visibility="Collapsed" Opacity="0" Background="#73101A33" Panel.ZIndex="95" MouseLeftButtonDown="CommandPaletteBackdrop_MouseDown">
-                <Border x:Name="CommandPaletteCard" Width="600" MaxHeight="510" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="{DynamicResource RadiusXl}" Background="{DynamicResource FillHoverBrush}" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" MouseLeftButtonDown="CommandPaletteCard_MouseDown" RenderTransformOrigin="0.5,0.5">
-                    <Border.RenderTransform>
-                        <TransformGroup>
-                            <ScaleTransform x:Name="CommandPaletteScale" ScaleX="1" ScaleY="1"/>
-                            <TranslateTransform x:Name="CommandPaletteShift" Y="0"/>
-                        </TransformGroup>
-                    </Border.RenderTransform>
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="44" ShadowDepth="14" Direction="270" Opacity="0.30" Color="#0A1428"/>
-                    </Border.Effect>
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-
-                        <Grid Margin="18,14,14,11">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="32"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="&#xE721;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeTitle}" Foreground="{DynamicResource BrandBrush}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                            <Grid Grid.Column="1" Margin="4,0,12,0">
-                                <TextBox x:Name="TxtCommandSearch" Background="Transparent" BorderThickness="0" FontSize="{DynamicResource FontSizeTitle}" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" Height="38" VerticalContentAlignment="Center" Padding="0" CaretBrush="#2F6BFF" SelectionBrush="#9DBEFF" FocusVisualStyle="{x:Null}" TextChanged="TxtCommandSearch_TextChanged"/>
-                                <TextBlock x:Name="CommandSearchPlaceholder" Text="跳转到页面，或输入操作…" FontSize="{DynamicResource FontSizeTitle}" Foreground="{DynamicResource TextQuaternaryBrush}" VerticalAlignment="Center" IsHitTestVisible="False"/>
-                            </Grid>
-                            <Border Grid.Column="2" Background="{DynamicResource FillHoverBrush}" CornerRadius="{DynamicResource RadiusSm}" Padding="7,3" VerticalAlignment="Center">
-                                <TextBlock Text="Esc" FontSize="{DynamicResource FontSizeMicro}" FontWeight="SemiBold" Foreground="{DynamicResource TextTertiaryBrush}"/>
-                            </Border>
-                        </Grid>
-
-                        <Border Grid.Row="1" Height="1" Background="{DynamicResource FillSubtleBrush}"/>
-
-                        <ScrollViewer Grid.Row="2" MaxHeight="348" Margin="10,8,10,4" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <StackPanel x:Name="CommandListPanel"/>
-                        </ScrollViewer>
-
-                        <Border Grid.Row="3" BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="0,1,0,0" Padding="16,9,16,10">
-                            <Grid>
-                                <StackPanel Orientation="Horizontal">
-                                    <Border Background="{DynamicResource FillHoverBrush}" CornerRadius="{DynamicResource RadiusSm}" Padding="5,2"><TextBlock Text="↑" FontSize="{DynamicResource FontSizeMicro}" Foreground="{DynamicResource TextTertiaryBrush}"/></Border>
-                                    <Border Background="{DynamicResource FillHoverBrush}" CornerRadius="{DynamicResource RadiusSm}" Padding="5,2" Margin="4,0,0,0"><TextBlock Text="↓" FontSize="{DynamicResource FontSizeMicro}" Foreground="{DynamicResource TextTertiaryBrush}"/></Border>
-                                    <TextBlock Text="选择" FontSize="{DynamicResource FontSizeMicro}" Foreground="{DynamicResource TextQuaternaryBrush}" Margin="6,0,12,0" VerticalAlignment="Center"/>
-                                    <Border Background="{DynamicResource FillHoverBrush}" CornerRadius="{DynamicResource RadiusSm}" Padding="6,2"><TextBlock Text="Enter" FontSize="{DynamicResource FontSizeMicro}" Foreground="{DynamicResource TextTertiaryBrush}"/></Border>
-                                    <TextBlock Text="执行" FontSize="{DynamicResource FontSizeMicro}" Foreground="{DynamicResource TextQuaternaryBrush}" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                                </StackPanel>
-                                <TextBlock x:Name="TxtCommandCount" Text="" FontSize="{DynamicResource FontSizeMicro}" Foreground="{DynamicResource TextQuaternaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                            </Grid>
-                        </Border>
-                    </Grid>
-                </Border>
-            </Grid>
         </Grid>
     </Grid>
 </Window>

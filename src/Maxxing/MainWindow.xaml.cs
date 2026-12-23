@@ -408,8 +408,19 @@ public partial class MainWindow : Window
         else HideToTray();
     }
 
+    /// <summary>所有测试模式进程（--xxx-ui-test / --xxx-test / --tray-menu-ui-test / --selftest / --unittest 等）：不注册真托盘、关窗直接退出且数据目录自动隔离。</summary>
+    internal static bool IsUiTestProcess => Storage.IsTestMode;
+
     protected override void OnClosing(CancelEventArgs e)
     {
+        if (IsUiTestProcess)
+        {
+            _allowExit = true;
+            try { _tray?.Dispose(); } catch { }
+            _tray = null;
+            base.OnClosing(e);
+            return;
+        }
         if (!_allowExit)
         {
             if (string.Equals(_settings?.CloseAction, "exit", StringComparison.OrdinalIgnoreCase))
@@ -427,12 +438,15 @@ public partial class MainWindow : Window
             return;
         }
         AutoSaveLayoutOnExit();
+        try { _tray?.Dispose(); } catch { }
+        _tray = null;
         base.OnClosing(e);
-        if (_allowExit) SaveWindowBounds();
+        if (_allowExit && !IsUiTestProcess) SaveWindowBounds();
     }
 
     private void InitTray()
     {
+        if (IsUiTestProcess) return;
         if (_tray != null) return;
         _tray = new TrayIconService(Storage.IsDevEdition ? "Maxxing 开发版" : "Maxxing");
         _tray.OpenRequested += () => Dispatcher.BeginInvoke(new Action(ShowMainWindow));
@@ -491,13 +505,36 @@ public partial class MainWindow : Window
         Focus();
     }
 
+    private bool _isExiting;
+
     private void ExitApplication()
     {
+        if (_isExiting) return;
+        _isExiting = true;
         _allowExit = true;
+        ShowInTaskbar = false;
         try { _tray?.Dispose(); } catch { }
         _tray = null;
-        System.Windows.Application.Current.Shutdown();
+        try { Application.Current.Shutdown(0); } catch { }
     }
+
+    /// <summary>外部 --exit 指令（或软件内更新/替换前的退出指令）触发的优雅退出：销毁托盘、保存窗口位置、关窗退出并释放单实例锁。</summary>
+    internal void ExitApplicationFromExternal()
+    {
+        try { if (!_skipBoundsSave) SaveWindowBounds(); } catch { }
+        ExitApplication();
+    }
+
+    /// <summary>测试或 OnExit 统一收尾：置 _allowExit=true 并销毁托盘句柄。</summary>
+    internal void PrepareForFinalExit()
+    {
+        _allowExit = true;
+        ShowInTaskbar = false;
+        try { _tray?.Dispose(); } catch { }
+        _tray = null;
+    }
+
+    internal bool HasTrayForTest => _tray != null;
 
     private void Window_StateChanged(object? sender, EventArgs e)
     {
@@ -979,19 +1016,6 @@ public partial class MainWindow : Window
         if (e.Handled) { base.OnPreviewKeyDown(e); return; }
         bool busyOverlay = (UpdateOverlay?.Visibility == Visibility.Visible) || (ReleaseOverlay?.Visibility == Visibility.Visible);
 
-        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.K)
-        {
-            e.Handled = true;
-            ToggleCommandPalette();
-            return;
-        }
-        if (_paletteOpen)
-        {
-            if (HandleCommandPaletteKey(e.Key)) { e.Handled = true; return; }
-            base.OnPreviewKeyDown(e);
-            return;
-        }
-
         if (TodoDetailOverlay?.Visibility == Visibility.Visible && e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
             e.Handled = true;
@@ -1101,7 +1125,6 @@ public partial class MainWindow : Window
         if (key == Key.F1) return "shortcuts";
         if (ctrl && key == Key.F) return "search";
         if (key == Key.F5 || (ctrl && key == Key.R)) return "rescan";
-        if (ctrl && !alt && key == Key.K) return "command";
         if (!ctrl || alt) return null;
         return key switch
         {
@@ -1149,7 +1172,6 @@ public partial class MainWindow : Window
             "F5 / Ctrl+R　重新扫描本机软件\n" +
             "Ctrl+1~7　依次直达：总览、可更新（含待确认）、更新记录、绿色版、软件推荐、外设电量、解除占用\n" +
             "Ctrl+0　打开设置\n" +
-            "Ctrl+K　打开快速跳转：输入页面或操作名称，↑↓ 选择、Enter 执行\n" +
             "Ctrl+T　打开待办记事并聚焦输入框\n" +
             "Enter　添加待办（在快速输入框里按 Shift+Enter 展开备注）\n" +
             "Ctrl+Enter　保存待办编辑；在待办备注框里快速添加\n" +
@@ -1166,7 +1188,8 @@ public partial class MainWindow : Window
     private void Nav_Checked(object sender, RoutedEventArgs e)
     {
         if (PageOverview == null) return;
-        if (ReferenceEquals(sender, NavOverview)) ShowPage(PageOverview);
+        if (ReferenceEquals(sender, NavFreeTier)) ShowPage(PageFreeTier);
+        else if (ReferenceEquals(sender, NavOverview)) ShowPage(PageOverview);
         else if (ReferenceEquals(sender, NavVerified)) ShowPage(PageVerified);
         else if (ReferenceEquals(sender, NavGreen)) ShowPage(PageGreen);
         else if (ReferenceEquals(sender, NavPicks)) ShowPage(PagePicks);
@@ -1190,7 +1213,7 @@ public partial class MainWindow : Window
             ["PageGreen"] = NavGreen, ["PagePicks"] = NavPicks,
             ["PageBattery"] = NavBattery, ["PageTodo"] = NavTodo, ["PageRelease"] = NavRelease, ["PageLayout"] = NavLayout,
             ["PageUsage"] = NavUsage, ["PageTimeUse"] = NavTimeUse, ["PageHistory"] = NavHistory,
-            ["PageSettings"] = NavSettings, ["PageAbout"] = NavAbout,
+            ["PageSettings"] = NavSettings, ["PageAbout"] = NavAbout, ["PageFreeTier"] = NavFreeTier,
         };
         if (!string.IsNullOrEmpty(_settings?.LastPage) && map.TryGetValue(_settings.LastPage, out var rb) && rb != null)
             rb.IsChecked = true;
@@ -1223,8 +1246,9 @@ public partial class MainWindow : Window
     private void ShowPage(FrameworkElement page)
     {
         _lastPageName = page.Name ?? "PageOverview";
-        foreach (var p in new FrameworkElement[] { PageOverview, PageVerified, PageGreen, PagePicks, PageBattery, PageRelease, PageLayout, PageUsage, PageTimeUse, PageTodo, PageHistory, PageSettings, PageAbout })
+        foreach (var p in new FrameworkElement[] { PageOverview, PageVerified, PageGreen, PagePicks, PageBattery, PageRelease, PageLayout, PageUsage, PageFreeTier, PageTimeUse, PageTodo, PageHistory, PageSettings, PageAbout })
             p.Visibility = ReferenceEquals(p, page) ? Visibility.Visible : Visibility.Collapsed;
+        if (ReferenceEquals(page, PageFreeTier)) EnsureFreeTierPage();
         if (ReferenceEquals(page, PageBattery)) RefreshBatteryData(silent: true);
         if (ReferenceEquals(page, PageTodo)) RefreshTodoPageOnShow();
         if (ReferenceEquals(page, PagePicks) && _picksUiReady) RefreshPicksPage(force: false);
@@ -2256,6 +2280,7 @@ public partial class MainWindow : Window
                 Message = message,
                 DurationSeconds = sw.Elapsed.TotalSeconds,
                 Engine = "winget",
+                IconPath = item.IconPath ?? "",
             });
             AppLog.Info($"更新 {item.Name} {item.InstalledVersion} → {item.AvailableVersion}：{(success ? "成功" : wasCanceled ? "已取消" : "失败")}（{sw.Elapsed.TotalSeconds:0.0}s）{(success ? "" : " · " + message)}");
         }
@@ -2455,15 +2480,45 @@ public partial class MainWindow : Window
 
     // ==================== 更新记录 ====================
     private bool _historyFailedOnly;
+    private int _historyIconToken;
 
     private void LoadHistory()
     {
         var all = Storage.LoadHistory();
         int failed = all.Count(e => !e.Success);
         var list = _historyFailedOnly ? all.Where(e => !e.Success).ToList() : all;
+
+        // 先用本地注册表与快捷方式毫秒级同步取一轮真实图标；剩下的后台深度定位主程序 exe。
+        var pending = new List<HistoryEntry>();
+        foreach (var e in list)
+        {
+            var fast = HistoryIconResolver.ResolveFast(e);
+            if (fast != null) e.Icon = fast;
+            else pending.Add(e);
+        }
+
         var view = new System.Windows.Data.ListCollectionView(list);
         view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(HistoryEntry.DateGroup)));
         ListHistory.ItemsSource = view;
+
+        int token = ++_historyIconToken;
+        if (pending.Count > 0)
+        {
+            _ = Task.Run(() =>
+            {
+                foreach (var e in pending)
+                {
+                    if (token != _historyIconToken) return;
+                    e.Icon = HistoryIconResolver.ResolveDeep(e);
+                }
+            }).ContinueWith(_ =>
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (token == _historyIconToken && ListHistory != null) ListHistory.Items.Refresh();
+                }));
+            }, TaskScheduler.Default);
+        }
         if (TxtHistorySummary != null)
             TxtHistorySummary.Text = all.Count == 0
                 ? ""
@@ -2525,14 +2580,15 @@ public partial class MainWindow : Window
         {
             var exe = Environment.ProcessPath;
             if (string.IsNullOrEmpty(exe)) return;
+            // 先发起 UAC 提权启动（带 --restarted，新进程最多等旧实例释放互斥锁 8 秒）；若用户取消 UAC 则保持当前实例不动
             Process.Start(new ProcessStartInfo { FileName = exe, Arguments = "--restarted", UseShellExecute = true, Verb = "runas" });
-            _allowExit = true;
-            (System.Windows.Application.Current as App)?.ReleaseSingleInstance();
-            System.Windows.Application.Current.Shutdown();
+            // 提权进程已拉起后：当前实例走统一优雅退出（_allowExit=true、销毁托盘、保存窗口位置、真正退出并释放单实例锁）
+            try { if (!_skipBoundsSave) SaveWindowBounds(); } catch { }
+            ExitApplication();
         }
         catch (Win32Exception)
         {
-        // 用户取消了 UAC 授权，保持现状
+            // 用户取消了 UAC 授权，保持现状
         }
         catch (Exception ex)
         {
@@ -2554,20 +2610,47 @@ public partial class MainWindow : Window
     {
         var exe = Environment.ProcessPath;
         if (string.IsNullOrEmpty(exe)) return;
-        _allowExit = true;
-        SaveWindowBounds();
-        (System.Windows.Application.Current as App)?.ReleaseSingleInstance();
+
+        // 写一个一次性临时批处理：先等当前进程 PID 真正退出（每 0.5 秒查一次，最多等约 30 秒），再启动带 --restarted 的新实例。
+        // 绝不强杀旧进程，也不新旧重叠运行；新实例本身还有 8 秒互斥锁重试兜底。批处理执行完自动删除。
+        string batPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"maxxing-restart-{Environment.ProcessId}-{Guid.NewGuid():N}.cmd");
+        string Esc(string s) => s.Replace("\"", "\"\"");
+        string bat =
+            "@echo off\r\n" +
+            "setlocal\r\n" +
+            "set \"OLDPID=" + Environment.ProcessId + "\"\r\n" +
+            "for /l %%i in (1,1,60) do (\r\n" +
+            "  tasklist /FI \"PID eq %OLDPID%\" /NH 2>nul | find /I \" %OLDPID% \" >nul\r\n" +
+            "  if errorlevel 1 goto runnew\r\n" +
+            "  ping -n 1 -w 500 127.0.0.1 >nul 2>&1\r\n" +
+            ")\r\n" +
+            ":runnew\r\n" +
+            "start \"\" \"" + Esc(exe) + "\" --restarted\r\n" +
+            "endlocal\r\n" +
+            "del \"%~f0\" >nul 2>&1\r\n";
         try
         {
-            Process.Start(new ProcessStartInfo { FileName = exe, UseShellExecute = true });
+            File.WriteAllText(batPath, bat, System.Text.Encoding.Default);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/d /c \"{batPath}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
+            });
         }
         catch (Exception ex)
         {
-            _allowExit = false;
+            try { File.Delete(batPath); } catch { }
             AppDialog.Warn(this, "无法重新启动", ex.Message + "\n请手动重新打开 Maxxing。");
             return;
         }
-        System.Windows.Application.Current.Shutdown();
+
+        // 优雅退出当前实例：先销毁托盘并保存窗口位置，进程退出时释放单实例锁
+        _skipBoundsSave = true; // 上方/调用方已决定窗口位置策略，这里保存一次当前位置
+        try { SaveWindowBounds(); } catch { }
+        ExitApplication();
     }
 
     private void OpenBackup_Click(object sender, RoutedEventArgs e)
@@ -4856,16 +4939,24 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         await Task.Delay(200);
         UpdateLayout();
         CapturePicksTo(outBase);
-        // 额外截一张「未安装可尝试」筛选视图，验证新推荐工具排在最前、徽标和按钮正常
-        _pickCategory = "未安装可尝试";
-        BuildPickCategories();
-        RenderPicks();
-        var sv0 = FindVisualChild<ScrollViewer>(PagePicks);
-        if (sv0 != null) sv0.ScrollToTop();
-        await Task.Delay(200);
-        UpdateLayout();
+        // 额外截一张「安装位置选择」弹窗，验证选盘、剩余空间、路径输入与安装方式选项正常展示
         string dir0 = System.IO.Path.GetDirectoryName(outBase) ?? "";
-        CaptureVisualTo((FrameworkElement)Content, System.IO.Path.Combine(dir0, "picks-uninstalled.png"));
+        var sampleApp = _picksAll.FirstOrDefault(a => !a.IsInstalled && a.WingetId.Length > 0) ?? _picksAll.FirstOrDefault();
+        if (sampleApp != null)
+        {
+            var locDlg = new Dialogs.InstallLocationDialog(sampleApp, _settings?.LastInstallDir);
+            locDlg.Owner = this;
+            locDlg.Show();
+            await Task.Delay(3200); // 等 winget show 类型探测完成
+            locDlg.BeginAnimation(OpacityProperty, null);
+            locDlg.Opacity = 1;
+            UpdateLayout();
+            locDlg.UpdateLayout();
+            if (locDlg.Content is FrameworkElement dlgContent)
+                CaptureVisualTo(dlgContent, System.IO.Path.Combine(dir0, "picks-install-location.png"));
+            locDlg.Close();
+            await Task.Delay(250);
+        }
         _pickCategory = "全部推荐";
         BuildPickCategories();
         RenderPicks();
@@ -5125,7 +5216,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
 
     private void BuildPickCategories()
     {
-        var cats = new List<string> { "全部推荐", "未安装可尝试" };
+        var cats = new List<string> { "全部推荐" };
         foreach (var c in _picksAll.Select(a => a.Category).Distinct())
             if (!cats.Contains(c)) cats.Add(c);
         if (!cats.Contains(_pickCategory)) _pickCategory = "全部推荐";
@@ -5159,7 +5250,6 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         IEnumerable<RecommendedApp> query = _pickCategory switch
         {
             "全部推荐" => _picksAll,
-            "未安装可尝试" => _picksAll.Where(a => !a.IsInstalled),
             _ => _picksAll.Where(a => a.Category == _pickCategory),
         };
         var shown = query.OrderBy(a => a.IsInstalled ? 1 : 0).ToList();
@@ -5167,12 +5257,12 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         int uninstalled = _picksAll.Count - installed;
         TxtPicksSummary.Text = uninstalled == 0
             ? $"共整理 {_picksAll.Count} 款工具 · 本机已全部安装"
-            : $"共整理 {_picksAll.Count} 款同方向口碑工具 · 本机已装 {installed} 款 · 还有 {uninstalled} 款新工具值得一试";
-        TxtPicksHint.Text = $"当前筛选：{_pickCategory}（{shown.Count} 款）· 未安装的新工具优先排在前面，可一键安装或复制 winget 命令"
+            : $"共整理 {_picksAll.Count} 款口碑工具 · 本机已装 {installed} 款 · 未安装 {uninstalled} 款";
+        TxtPicksHint.Text = $"当前筛选：{_pickCategory}（{shown.Count} 款）· 「一键安装」会先让你选择安装盘和目录，也可点「官网」自行下载"
                             + (_picksScanSummary.Length > 0 ? $" · 扫描范围：{_picksScanSummary}" : "")
                             + $" · {DateTime.Now:HH:mm:ss}";
         if (TxtPicksChip != null)
-            TxtPicksChip.Text = $"{_picksAll.Count} 款工具 · {uninstalled} 款新工具可试";
+            TxtPicksChip.Text = $"{_picksAll.Count} 款工具 · 已装 {installed} 款";
         PicksListPanel.Children.Clear();
         foreach (var app in shown) PicksListPanel.Children.Add(BuildPickCard(app));
     }
@@ -5208,20 +5298,24 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         Grid.SetColumn(titleBox, 1);
         head.Children.Add(titleBox);
 
-        var state = new Border
+        // 未安装的不再显示「未安装 · 值得一试」标签；仅已安装软件在右上角标绿色版本号。
+        if (app.IsInstalled)
         {
-            Background = new SolidColorBrush(app.IsInstalled ? Color.FromRgb(226, 246, 238) : Color.FromRgb(232, 240, 255)),
-            CornerRadius = UiTokens.RadiusSm, Padding = new Thickness(8, 3, 8, 3), VerticalAlignment = VerticalAlignment.Top
-        };
-        state.Child = new TextBlock
-        {
-            Text = app.IsInstalled ? (app.InstalledVersion.Length > 0 ? "v" + app.InstalledVersion : "已安装") : "未安装 · 值得一试",
-            FontSize = UiTokens.Micro, FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(app.IsInstalled ? Color.FromRgb(14, 143, 99) : Color.FromRgb(47, 107, 255)),
-            ToolTip = app.IsInstalled ? app.VersionLine : "本机暂未安装这款工具。已检查卸载注册表、MSI、Store 应用、快捷方式、运行进程与常用绿色版目录；如果是放在冷门目录的绿色版，也可手动定位 exe。"
-        };
-        Grid.SetColumn(state, 2);
-        head.Children.Add(state);
+            var state = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(226, 246, 238)),
+                CornerRadius = UiTokens.RadiusSm, Padding = new Thickness(8, 3, 8, 3), VerticalAlignment = VerticalAlignment.Top
+            };
+            state.Child = new TextBlock
+            {
+                Text = app.InstalledVersion.Length > 0 ? "v" + app.InstalledVersion : "已安装",
+                FontSize = UiTokens.Micro, FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(14, 143, 99)),
+                ToolTip = app.VersionLine
+            };
+            Grid.SetColumn(state, 2);
+            head.Children.Add(state);
+        }
         root.Children.Add(head);
 
         root.Children.Add(new TextBlock
@@ -5267,123 +5361,158 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             {
                 Content = app.HasRisk ? "⚠ 一键安装" : "一键安装",
                 Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 6, 6),
-                ToolTip = "通过 winget 官方源安装：" + app.WingetCommand,
+                ToolTip = "先选择安装在哪个盘和文件夹，再通过 winget 官方源安装：" + app.WingetId,
             };
             btnInstall.SetResourceReference(Button.StyleProperty, "SmallPrimaryButton");
-            btnInstall.Click += async (_, _) =>
-            {
-                string cmd = app.WingetCommand;
-                if (app.HasRisk)
-                {
-                    if (!Dialogs.AppDialog.Confirm(this, "先看清风险再安装",
-                        $"「{app.Name}」被标记为{(app.RiskLevel == "高" ? "高风险" : "需要注意")}：{app.RiskNote}。\n\n发布者：{app.Publisher} · 许可：{app.License}\n\n将通过 winget 官方源执行：\n{cmd}\n\n确定继续安装吗？",
-                        "仍要安装", "取消", DialogTone.Warn)) return;
-                }
-                else
-                {
-                    if (!Dialogs.AppDialog.Confirm(this, $"安装 {app.Name}",
-                        $"即将通过 winget 官方源安装「{app.Name}」。\n\n发布者：{app.Publisher} · 许可：{app.License}\n执行命令：\n{cmd}\n\n安装时可能弹出系统管理员授权窗口，确定现在安装吗？",
-                        "开始安装", "取消", DialogTone.Info)) return;
-                }
-                btnInstall.IsEnabled = false;
-                btnInstall.Content = "安装中…";
-                TxtPicksSummary.Text = $"正在通过 winget 安装 {app.Name}，请勿重复点击…";
-                TxtPicksHint.Text = "安装进行中：首次运行或弹 UAC 授权时需要稍等片刻，完成后会自动重新检测本机状态。";
-                try
-                {
-                    var res = await WingetRunner.RunAsync(
-                        $"install --id {app.WingetId} -e --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity",
-                        600000,
-                        line => Dispatcher.BeginInvoke(new Action(() =>
-                        {
-                            if (line.Length > 0)
-                                TxtPicksHint.Text = $"[{app.Name}] " + (line.Length > 110 ? line[..110] + "…" : line);
-                        })));
-                    bool alreadyInstalled = res.ExitCode == unchecked((int)0x8A150014) || res.ExitCode == unchecked((int)0x8A15002B);
-                    if (res.ExitCode == 0 || alreadyInstalled)
-                    {
-                        AppLog.Info($"软件推荐：winget 安装 {app.Name} 成功，ExitCode={res.ExitCode}");
-                        await RefreshPicksPageAsync($"✔ {app.Name} 安装完成，状态已刷新");
-                        Dialogs.AppDialog.Success(this, "安装完成", $"{app.Name} 已安装完成，卡片状态与版本号已刷新。");
-                    }
-                    else
-                    {
-                        string tail = string.Join("\n", (res.StdErr + "\n" + res.StdOut)
-                            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                            .Select(s => s.Trim())
-                            .Where(s => s.Length > 0)
-                            .TakeLast(6));
-                        AppLog.Info($"软件推荐：winget 安装 {app.Name} 返回 ExitCode={res.ExitCode}");
-                        btnInstall.IsEnabled = true;
-                        btnInstall.Content = app.HasRisk ? "⚠ 重试安装" : "重试安装";
-                        TxtPicksSummary.Text = $"{app.Name} 安装未成功（退出码 {res.ExitCode}）";
-                        TxtPicksHint.Text = "你也可以点「复制安装命令」到终端查看完整输出，或去官网下载安装包。";
-                        Dialogs.AppDialog.Warn(this, "安装未完成",
-                            $"winget 返回退出码 {res.ExitCode}。\n\n常见原因：网络下载超时、需要管理员授权被取消、或该包当前要求交互安装。\n\n输出摘要：\n{tail}\n\n可先点「官网」下载安装包，或「复制安装命令」在终端手动执行。");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    btnInstall.IsEnabled = true;
-                    btnInstall.Content = "重试安装";
-                    TxtPicksHint.Text = "安装异常：" + ex.Message;
-                    Dialogs.AppDialog.Error(this, "安装异常", ex.Message);
-                }
-            };
+            btnInstall.Click += async (_, _) => await RunPickInstallAsync(app, btnInstall);
             actions.Children.Add(btnInstall);
         }
         var btnSite = new Button { Content = "官网", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 6, 6) };
         btnSite.SetResourceReference(Button.StyleProperty, "SmallGhostButton");
         btnSite.Click += (_, _) => OpenUrl(app.OfficialUrl);
         actions.Children.Add(btnSite);
-        if (app.WingetId.Length > 0)
-        {
-            var btnCopy = new Button { Content = app.HasRisk ? "⚠ 复制安装命令" : "复制安装命令", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 6, 6), ToolTip = app.WingetCommand };
-            btnCopy.SetResourceReference(Button.StyleProperty, "SmallGhostButton");
-            btnCopy.Click += (_, _) =>
-            {
-                if (app.HasRisk && !Dialogs.AppDialog.Confirm(this, "先看清风险再安装",
-                    $"「{app.Name}」被标记为{(app.RiskLevel == "高" ? "高风险" : "需要注意")}：{app.RiskNote}。\n\n发布者：{app.Publisher} · 许可：{app.License}\n是否仍要复制安装命令？执行前请阅读官网说明，并备份重要数据。",
-                    "仍要复制", "取消", DialogTone.Warn)) return;
-                try { Clipboard.SetText(app.WingetCommand); TxtPicksHint.Text = $"已复制到剪贴板：{app.WingetCommand}"; }
-                catch (Exception ex) { TxtPicksHint.Text = "复制失败：" + ex.Message; }
-            };
-            actions.Children.Add(btnCopy);
-        }
-        if (!app.IsInstalled || string.IsNullOrEmpty(app.InstalledPath))
-        {
-            var btnLocate = new Button { Content = app.IsInstalled ? "补充定位 exe…" : "已装其它位置？定位 exe", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 6, 6), ToolTip = "如果这款软件其实已经以绿色版或便携版放在本机其它目录，可以手动选择它的 exe；迈新会记住并显示真实版本号" };
-            btnLocate.SetResourceReference(Button.StyleProperty, "SmallGhostButton");
-            btnLocate.Click += async (_, _) =>
-            {
-                try
-                {
-                    var dlg = new Microsoft.Win32.OpenFileDialog { Title = $"定位 {app.Name} 的主程序", Filter = "程序 (*.exe)|*.exe|所有文件|*.*", Multiselect = false };
-                    if (dlg.ShowDialog(this) != true) return;
-                    var map = Storage.LoadPickPaths();
-                    map[app.Id] = dlg.FileName;
-                    Storage.SavePickPaths(map);
-                    AppLog.Info($"软件推荐：用户手动定位 {app.Id} → {dlg.FileName}");
-                    await RefreshPicksPageAsync($"已记住手动定位的路径：{dlg.FileName}");
-                }
-                catch (Exception ex) { TxtPicksHint.Text = "手动定位失败：" + ex.Message; }
-            };
-            actions.Children.Add(btnLocate);
-        }
-        if (app.IsInstalled && !string.IsNullOrEmpty(app.InstalledPath))
-        {
-            var btnFolder = new Button { Content = "打开目录", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 6, 6) };
-            btnFolder.SetResourceReference(Button.StyleProperty, "SmallGhostButton");
-            btnFolder.Click += (_, _) =>
-            {
-                try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{app.InstalledPath}\"") { UseShellExecute = true }); }
-                catch (Exception ex) { TxtPicksHint.Text = "打开文件夹失败：" + ex.Message; }
-            };
-            actions.Children.Add(btnFolder);
-        }
         root.Children.Add(actions);
         card.Child = root;
         return card;
+    }
+
+    /// <summary>一键安装完整流程：弹选盘弹窗 → 建目录并带 --location 安装 → 装完核对实际落盘位置。</summary>
+    private async Task RunPickInstallAsync(RecommendedApp app, Button btnInstall)
+    {
+        var plan = Dialogs.InstallLocationDialog.ShowModal(this, app, _settings?.LastInstallDir);
+        if (plan == null) return;
+        await ExecutePickInstallPlanAsync(app, btnInstall, plan);
+    }
+
+    private async Task ExecutePickInstallPlanAsync(RecommendedApp app, Button btnInstall, Dialogs.InstallLocationPlan plan)
+    {
+        try
+        {
+            if (_settings != null)
+            {
+                _settings.LastInstallDir = plan.Directory;
+                try { Storage.SaveSettings(_settings); } catch { }
+            }
+
+            btnInstall.IsEnabled = false;
+            btnInstall.Content = plan.Interactive ? "等待向导安装…" : "安装中…";
+            TxtPicksSummary.Text = $"正在安装 {app.Name} 到 {plan.Directory}，请勿重复点击…";
+            TxtPicksHint.Text = plan.Interactive
+                ? "已打开官方安装界面，请在安装向导中确认目录；安装完成后回到这里会自动刷新状态。"
+                : "后台静默安装中（首次运行或弹 UAC 授权时需要稍等片刻），完成后会自动核对实际安装位置。";
+
+            // 提前建好目标目录，避免 winget 因 --location 目录尚不存在而报错；并记录安装前注册表快照用于核对真实落点
+            try { System.IO.Directory.CreateDirectory(plan.Directory); } catch { }
+            var beforeArp = await Task.Run(InstallLocationPlanner.SnapshotArpLocations);
+
+            string args = InstallLocationPlanner.BuildInstallArguments(app.WingetId, plan.Directory, plan.Interactive);
+            var res = await WingetRunner.RunAsync(
+                args,
+                600000,
+                line => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (line.Length > 0 && plan.Interactive == false)
+                        TxtPicksHint.Text = $"[{app.Name}] " + (line.Length > 110 ? line[..110] + "…" : line);
+                })));
+
+            bool alreadyInstalled = res.ExitCode == unchecked((int)0x8A150014) || res.ExitCode == unchecked((int)0x8A15002B);
+            if (res.ExitCode == 0 || alreadyInstalled)
+            {
+                AppLog.Info($"软件推荐：winget 安装 {app.Name} 成功（目标 {plan.Directory}），ExitCode={res.ExitCode}");
+                var actual = plan.Interactive
+                    ? null
+                    : await Task.Run(() => InstallLocationPlanner.FindNewInstallLocation(beforeArp, plan.Directory, app.WingetId, app.Name));
+
+                btnInstall.IsEnabled = true;
+                btnInstall.Content = "一键安装";
+                await RefreshPicksPageAsync($"✔ {app.Name} 安装完成，状态已刷新");
+
+                if (actual != null && !actual.OnChosenDrive)
+                {
+                    bool openActual = Dialogs.AppDialog.Confirm(this, "安装完成，但装到了别的盘",
+                        $"「{app.Name}」已经安装完成，但它没有装进你选的盘。\n\n" +
+                        $"你选择的目录：\n{plan.Directory}\n\n" +
+                        $"安装器实际写入的位置：\n{actual.Directory}\n\n" +
+                        "原因通常是该软件安装包自身锁定了路径、忽略了目录参数（静默模式下不会弹窗问你）。\n\n" +
+                        "点「打开实际目录」可以查看它的文件位置；确认是保留，还是去「软件卸载」卸载它后改用「打开官方安装向导」重装。",
+                        "打开实际目录", "知道了", DialogTone.Warn);
+                    if (openActual) OpenLocalFolderInExplorer(actual.Directory);
+                    await RefreshPicksPageAsync($"✔ {app.Name} 已安装，实际位于 {actual.DriveRoot}");
+                }
+                else if (actual != null && !actual.InChosenDirectory)
+                {
+                    bool openFolder = Dialogs.AppDialog.Confirm(this, "安装完成（在同一盘，但目录不同）",
+                        $"「{app.Name}」已安装在你选的 {actual.DriveRoot} 盘上，不过安装器把目录放在了自己定义的位置：\n\n" +
+                        $"实际安装目录：\n{actual.Directory}\n\n你原本填写的是：\n{plan.Directory}\n\n要打开实际安装目录看看吗？",
+                        "打开实际目录", "知道了", DialogTone.Info);
+                    if (openFolder) OpenLocalFolderInExplorer(actual.Directory);
+                    await RefreshPicksPageAsync($"✔ {app.Name} 已安装到 {actual.DriveRoot}");
+                }
+                else
+                {
+                    string where = actual != null ? actual.Directory : plan.Directory;
+                    Dialogs.AppDialog.Success(this, "安装完成",
+                        $"{app.Name} 已安装完成！\n\n目标位置：\n{where}\n\n卡片状态与本机版本号已刷新。");
+                    await RefreshPicksPageAsync($"✔ {app.Name} 安装完成");
+                }
+            }
+            else
+            {
+                string tail = string.Join("\n", (res.StdErr + "\n" + res.StdOut)
+                    .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(s => s.Trim())
+                    .Where(s => s.Length > 0)
+                    .TakeLast(8));
+                AppLog.Info($"软件推荐：winget 安装 {app.Name} 返回 ExitCode={res.ExitCode}（目标 {plan.Directory}）");
+                btnInstall.IsEnabled = true;
+                btnInstall.Content = app.HasRisk ? "⚠ 重试安装" : "重试安装";
+                TxtPicksSummary.Text = $"{app.Name} 安装未成功（退出码 {res.ExitCode}）";
+
+                bool locationRefused = !plan.Interactive &&
+                    ((tail.Contains("location", StringComparison.OrdinalIgnoreCase) || tail.Contains("安装位置") || tail.Contains("目录")) &&
+                     (tail.Contains("不支持") || tail.Contains("not support") || tail.Contains("不支持指定的") || tail.Contains("参数")));
+
+                if (locationRefused)
+                {
+                    bool retryWizard = Dialogs.AppDialog.Confirm(this, "该安装包不支持静默指定目录",
+                        $"「{app.Name}」的安装包不支持静默传 --location 参数（winget 退出码 {res.ExitCode}）。\n\n" +
+                        "我没有擅自去掉目录参数重试，所以它没有被装去 C 盘或其他默认位置。\n\n" +
+                        "点「改用安装向导重试」会弹出官方安装界面（已预填你选的目录），你可以手动指定安装路径。",
+                        "改用安装向导重试", "取消", DialogTone.Warn);
+                    if (retryWizard)
+                    {
+                        await ExecutePickInstallPlanAsync(app, btnInstall, plan with { Interactive = true });
+                        return;
+                    }
+                }
+                else
+                {
+                    Dialogs.AppDialog.Warn(this, "安装未完成",
+                        $"winget 返回退出码 {res.ExitCode}。\n\n" +
+                        (plan.Interactive ? "如果你刚才在安装向导里点了取消，软件不会被安装。\n\n" : "常见原因：网络下载超时、管理员授权被取消，或安装包不支持静默安装。\n\n") +
+                        $"输出摘要：\n{tail}\n\n" +
+                        "你也可以重新点「一键安装」选择「打开官方安装向导」，或点「官网」下载安装包。");
+                }
+                TxtPicksHint.Text = "安装未完成：可重新点「一键安装」换「打开官方安装向导」，或点「官网」下载。";
+            }
+        }
+        catch (Exception ex)
+        {
+            btnInstall.IsEnabled = true;
+            btnInstall.Content = "重试安装";
+            TxtPicksHint.Text = "安装异常：" + ex.Message;
+            Dialogs.AppDialog.Error(this, "安装异常", ex.Message);
+        }
+    }
+
+    private static void OpenLocalFolderInExplorer(string dir)
+    {
+        try
+        {
+            if (System.IO.Directory.Exists(dir))
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+        }
+        catch { }
     }
 
     private void OpenUrl(string url)
@@ -6195,7 +6324,6 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         UsageContentPanel.Children.Add(BuildWorkBuddyCard(snap, today, week));
         UsageContentPanel.Children.Add(BuildDeepSeekCard(snap, today, week));
         UsageContentPanel.Children.Add(BuildDoubaoCard(snap, today, week));
-        UsageContentPanel.Children.Add(BuildFreeTierBoard());
     }
 
     private Border BuildQuotaOverview(AiUsageSnapshot snap)

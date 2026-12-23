@@ -46,6 +46,14 @@ public partial class MainWindow
 
     // ==================== 板块入口 ====================
 
+    /// <summary>独立「AI额度白嫖榜」页面的内容入口：单独挂载白嫖榜，不再塞进 AI 额度页底部。</summary>
+    private void EnsureFreeTierPage()
+    {
+        if (FreeTierContentPanel == null) return;
+        FreeTierContentPanel.Children.Clear();
+        FreeTierContentPanel.Children.Add(BuildFreeTierBoard());
+    }
+
     private Border BuildFreeTierBoard()
     {
         var platforms = AiFreeTierCatalog.Platforms;
@@ -59,7 +67,7 @@ public partial class MainWindow
         var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
         titleRow.Children.Add(new TextBlock
         {
-            Text = "国内 AI Agent · 可白嫖度榜", FontSize = UiTokens.Title, FontWeight = FontWeights.SemiBold,
+            Text = "AI额度白嫖榜", FontSize = UiTokens.Title, FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
         });
         titleRow.Children.Add(new Border
@@ -72,7 +80,7 @@ public partial class MainWindow
 
         root.Children.Add(new TextBlock
         {
-            Text = "各平台官网公开的免费额度，折算成同一把尺子。点任意一行展开免费账本、模型倍率、付费档和避坑提示。",
+            Text = "国内各 AI Agent 平台官网公开的免费额度，折算成同一把尺子。点任意一行展开免费账本、模型倍率、付费档和避坑提示。",
             FontSize = UiTokens.Caption, Foreground = Brush("#7F8CA6"), Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap,
         });
 
@@ -787,12 +795,22 @@ public partial class MainWindow
         RenderUsage(snap);
         await Task.Delay(450);
         UpdateLayout();
-        CaptureRootTo(outBase);
-
         string dir = System.IO.Path.GetDirectoryName(outBase) ?? "";
         string stem = System.IO.Path.GetFileNameWithoutExtension(outBase);
         string ext = System.IO.Path.GetExtension(outBase);
-        var sv = FindVisualChild<ScrollViewer>(PageUsage);
+        // 先留一张 AI 额度页（已不再含白嫖榜），再切到左侧第一位的独立「AI额度白嫖榜」页做完整截图。
+        CaptureRootTo(System.IO.Path.Combine(dir, stem + "-usage" + ext));
+
+        if (NavFreeTier != null) NavFreeTier.IsChecked = true;
+        ShowPage(PageFreeTier);
+        EnsureFreeTierPage();
+        await Task.Delay(450);
+        PageFreeTier.BeginAnimation(OpacityProperty, null);
+        PageFreeTier.Opacity = 1;
+        UpdateLayout();
+        CaptureRootTo(outBase);
+
+        var sv = FindVisualChild<ScrollViewer>(PageFreeTier);
         if (sv == null || _freeTierBoardRoot == null) return true;
 
         double BoardTop()
