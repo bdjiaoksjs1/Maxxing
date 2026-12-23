@@ -1,0 +1,56 @@
++            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 6, 0, 0), Visibility = Visibility.Collapsed,
++        };
++        body.Children.Add(_txtError);
++
++        // 3. 安装方式
++        body.Children.Add(SectionTitle("3. 用哪种方式安装", topMargin: 10));
++        _cardSilent = BuildModeCard(out _dotSilent, "按所选目录自动安装（静默）", "后台直接安装，并通过 winget 的 --location 参数把目录指定为上面的路径，不需要你一步步点下一步。", isFirst: true, onClick: () => SelectMode(true));
++        body.Children.Add(_cardSilent);
++        _cardWizard = BuildModeCard(out _dotWizard, "打开官方安装向导，亲手确认目录", "弹出安装程序自己的图形向导（同时尝试预填上面的目录），安装路径和勾选项全部由你最后把关。适合不支持静默改路径的软件包。", isFirst: false, onClick: () => SelectMode(false));
++        body.Children.Add(_cardWizard);
++
++        // 安装器类型检测提示
++        _compatBox = new Border { CornerRadius = UiTokens.RadiusMd, Padding = new Thickness(12, 7, 12, 8), Margin = new Thickness(0, 8, 0, 0), Background = HexB("#F3F6FD"), BorderBrush = HexB("#DCE5F4"), BorderThickness = new Thickness(1) };
++        var compatStack = new StackPanel();
++        _txtCompatTitle = new TextBlock { Text = "正在检测安装包类型…", FontSize = UiTokens.Caption, FontWeight = FontWeights.SemiBold, Foreground = HexB("#33415E") };
++        _txtCompatBody = new TextBlock { Text = "正在向 winget 查询安装器类型（Inno / NSIS / MSI 等）…", FontSize = UiTokens.Micro, Foreground = HexB("#6F7E99"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0) };
++        compatStack.Children.Add(_txtCompatTitle);
++        compatStack.Children.Add(_txtCompatBody);
++        _compatBox.Child = compatStack;
++        body.Children.Add(_compatBox);
++
++        // 风险提示（合并到这里，不再额外弹第二次窗）
++        if (_app.HasRisk)
++        {
++            var riskBox = new Border
++            {
++                CornerRadius = UiTokens.RadiusMd, Padding = new Thickness(12, 9, 12, 10), Margin = new Thickness(0, 10, 0, 0),
++                Background = HexB("#FFF7E8"), BorderBrush = HexB("#F3D9A4"), BorderThickness = new Thickness(1),
++            };
++            var rs = new StackPanel();
++            rs.Children.Add(new TextBlock { Text = "⚠ " + _app.RiskBadgeText, FontSize = UiTokens.Caption, FontWeight = FontWeights.Bold, Foreground = HexB("#B45309") });
++            if (!string.IsNullOrWhiteSpace(_app.RiskNote))
++                rs.Children.Add(new TextBlock { Text = _app.RiskNote, FontSize = UiTokens.Micro, Foreground = HexB("#7A5208"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
++            rs.Children.Add(new TextBlock { Text = "点击「确认并开始安装」即表示你已了解上述风险。", FontSize = UiTokens.Micro, Foreground = HexB("#7A5208"), Margin = new Thickness(0, 4, 0, 0) });
++            riskBox.Child = rs;
++            body.Children.Add(riskBox);
++        }
++
++        // ---- 底部按钮 ----
++        var footer = new Grid { Margin = new Thickness(26, 10, 26, 16) };
++        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
++        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
++
++        _txtPathSummary = new TextBlock
++        {
++            FontSize = UiTokens.Micro, Foreground = HexB("#7F8CA6"), VerticalAlignment = VerticalAlignment.Center,
++            TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = _txtPath.Text,
++        };
++        footer.Children.Add(_txtPathSummary);
++
++        var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
++        var cancelBtn = new Button
++        {
++            Content = "取消", FontSize = UiTokens.Body, FontWeight = FontWeights.SemiBold,
++            Foreground = HexB("#43526F"), Padding = new Thickness(22, 9, 22, 9),
++            BorderThickness = new Thickness(0), Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 10, 0),

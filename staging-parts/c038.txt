@@ -1,0 +1,88 @@
++            {
++                CornerRadius = new CornerRadius(13), Padding = new Thickness(2), Margin = new Thickness(0, 0, 8, 8),
++            };
++            var card = new Border
++            {
++                Width = 188, CornerRadius = UiTokens.RadiusMd, Padding = new Thickness(12, 10, 12, 11),
++                Background = Brushes.White, BorderBrush = HexB("#DCE5F4"), BorderThickness = new Thickness(1),
++                Cursor = Cursors.Hand, Child = null,
++            };
++            d.Card = card;
++            d.Ring = ring;
++
++            var sp = new StackPanel();
++            var top = new Grid();
++            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
++            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
++            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
++
++            var letterBox = new Border
++            {
++                Background = HexB("#EEF3FB"), CornerRadius = new CornerRadius(7), Padding = new Thickness(7, 2, 7, 2),
++                Child = new TextBlock { Text = d.Root.TrimEnd('\\'), FontSize = 15, FontWeight = FontWeights.Bold, Foreground = HexB("#2F6BFF") },
++            };
++            top.Children.Add(letterBox);
++            var nameBox = new StackPanel { Margin = new Thickness(8, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
++            nameBox.Children.Add(new TextBlock { Text = d.Label, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = HexB("#33415E"), TextTrimming = TextTrimming.CharacterEllipsis });
++            top.Children.Add(nameBox);
++            Grid.SetColumn(nameBox, 1);
++
++            var tagBg = new Border
++            {
++                CornerRadius = UiTokens.RadiusPill, Padding = new Thickness(6, 2, 6, 2),
++                Background = d.IsSystem ? HexB("#F1F5FD") : HexB("#E2F6EE"),
++                Child = null, VerticalAlignment = VerticalAlignment.Center,
++            };
++            var tagTxt = new TextBlock
++            {
++                Text = d.IsSystem ? "系统盘" : "推荐",
++                FontSize = 10, FontWeight = FontWeights.SemiBold,
++                Foreground = d.IsSystem ? HexB("#6F7E99") : HexB("#0E8F63"),
++            };
++            tagBg.Child = tagTxt;
++            d.TagBg = tagBg;
++            d.TxtTag = tagTxt;
++            top.Children.Add(tagBg);
++            Grid.SetColumn(tagBg, 2);
++            sp.Children.Add(top);
++
++            d.TxtSpace = new TextBlock
++            {
++                Text = $"可用 {FormatGb(d.FreeGb)} GB / 共 {FormatGb(d.TotalGb)} GB",
++                FontSize = UiTokens.Micro, Foreground = HexB("#5F6E8C"), Margin = new Thickness(0, 9, 0, 6),
++            };
++            sp.Children.Add(d.TxtSpace);
++
++            var barBg = new Border { Height = 5, CornerRadius = new CornerRadius(3), Background = HexB("#EAEFF7"), ClipToBounds = true };
++            var barGrid = new Grid { Width = 160 };
++            var fill = new Border
++            {
++                Height = 5, CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Left,
++                Width = Math.Max(4, 160 * (d.TotalGb > 0 ? d.FreeGb / d.TotalGb : 0)),
++                Background = HexB(d.FreeGb < 15 ? "#D97706" : "#2F6BFF"),
++            };
++            d.BarFill = fill;
++            barGrid.Children.Add(fill);
++            barBg.Child = barGrid;
++            sp.Children.Add(barBg);
++
++            card.Child = sp;
++            string root = d.Root;
++            card.MouseLeftButtonUp += (_, _) => SelectDrive(root);
++            ring.Child = card;
++            panel.Children.Add(ring);
++            _drives.Add(d);
++        }
++
++        // 默认盘符：优先上次选择的盘；否则第一个非系统盘；实在没有非系统盘才退回第一个盘。
++        string initialRoot = PickInitialDriveRoot();
++        _selectedDriveRoot = initialRoot;
++        RefreshDriveVisuals();
++    }
++
++    private string? _initialLastDir;
++
++    private string PickInitialDriveRoot()
++    {
++        if (!string.IsNullOrWhiteSpace(_initialLastDir) && _initialLastDir.Length >= 3 && _initialLastDir[1] == ':')
++        {
