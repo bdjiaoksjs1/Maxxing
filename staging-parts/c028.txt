@@ -15,7 +15,7 @@
 +    /// <summary>
 +    /// 开发版使用独立数据目录（MaxxingDev），正常版使用 Maxxing。
 +    /// 任何测试参数（*-ui-test / *-test / --selftest / --unittest 等）都会自动隔离到独立临时数据目录（末尾仍叫 MaxxingDev / Maxxing），
-+    /// 绝不读写真实的 %LOCALAPPDATA%\MaxxingDev 或 %LOCALAPPDATA%\Maxxing；也可用 --data-dir <目录> 或环境变量 MAXXING_DATA_DIR 显式指定。
++    /// 绝不读写真实的 %LOCALAPPDATA%\MaxxingDev 或 %LOCALAPPDATA%\Maxxing；也可用 --data-dir &lt;目录&gt; 或环境变量 MAXXING_DATA_DIR 显式指定。
 +    /// </summary>
 +    public static string DataDir => ResolvedData.DataDir;
 +
