@@ -62,7 +62,7 @@ jobs:
 
           if (Test-Path '.release-parts') { Remove-Item -Recurse -Force '.release-parts' }
           if (Test-Path 'src/Maxxing/delete_probe_renamed.txt') { Remove-Item -Force 'src/Maxxing/delete_probe_renamed.txt' }
-          git add -A
+          git add -A -- src
           git status --short
           git commit -m "Show install location on update cards and detect leftover old versions"
           if ($LASTEXITCODE -ne 0) { throw "git commit failed" }
@@ -148,6 +148,7 @@ jobs:
           $ErrorActionPreference = 'Continue'
           $PSNativeCommandUseErrorActionPreference = $false
           git reset | Out-Null
+          git checkout -- . 2>$null
           $errFile = Join-Path $env:RUNNER_TEMP 'publish-error.txt'
           $content = "Publish workflow failed at " + (Get-Date -Format o) + "`n`n"
           if (Test-Path $errFile) { $content += (Get-Content -Raw $errFile) } else { $content += "See step exit code in Actions run log." }
