@@ -1,88 +1,80 @@
-+        foreach (var p in new FrameworkElement[] { PageOverview, PageVerified, PageGreen, PagePicks, PageBattery, PageRelease, PageLayout, PageUsage, PageFreeTier, PageTimeUse, PageTodo, PageHistory, PageSettings, PageAbout })
-             p.Visibility = ReferenceEquals(p, page) ? Visibility.Visible : Visibility.Collapsed;
-+        if (ReferenceEquals(page, PageFreeTier)) EnsureFreeTierPage();
-         if (ReferenceEquals(page, PageBattery)) RefreshBatteryData(silent: true);
-         if (ReferenceEquals(page, PageTodo)) RefreshTodoPageOnShow();
-         if (ReferenceEquals(page, PagePicks) && _picksUiReady) RefreshPicksPage(force: false);
-@@ -2256,6 +2280,7 @@
-                 Message = message,
-                 DurationSeconds = sw.Elapsed.TotalSeconds,
-                 Engine = "winget",
-+                IconPath = item.IconPath ?? "",
-             });
-             AppLog.Info($"更新 {item.Name} {item.InstalledVersion} → {item.AvailableVersion}：{(success ? "成功" : wasCanceled ? "已取消" : "失败")}（{sw.Elapsed.TotalSeconds:0.0}s）{(success ? "" : " · " + message)}");
-         }
-@@ -2455,15 +2480,45 @@
++    /// <summary>外部 --exit 指令（或软件内更新/替换前的退出指令）触发的优雅退出：销毁托盘、保存窗口位置、关窗退出并释放单实例锁。</summary>
++    internal void ExitApplicationFromExternal()
++    {
++        try { if (!_skipBoundsSave) SaveWindowBounds(); } catch { }
++        ExitApplication();
++    }
++
++    /// <summary>测试或 OnExit 统一收尾：置 _allowExit=true 并销毁托盘句柄。</summary>
++    internal void PrepareForFinalExit()
++    {
++        _allowExit = true;
++        ShowInTaskbar = false;
++        try { _tray?.Dispose(); } catch { }
++        _tray = null;
++    }
++
++    internal bool HasTrayForTest => _tray != null;
  
-     // ==================== 更新记录 ====================
-     private bool _historyFailedOnly;
-+    private int _historyIconToken;
+     private void Window_StateChanged(object? sender, EventArgs e)
+     {
+@@ -978,19 +1015,6 @@
+     {
+         if (e.Handled) { base.OnPreviewKeyDown(e); return; }
+         bool busyOverlay = (UpdateOverlay?.Visibility == Visibility.Visible) || (ReleaseOverlay?.Visibility == Visibility.Visible);
+-
+-        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.K)
+-        {
+-            e.Handled = true;
+-            ToggleCommandPalette();
+-            return;
+-        }
+-        if (_paletteOpen)
+-        {
+-            if (HandleCommandPaletteKey(e.Key)) { e.Handled = true; return; }
+-            base.OnPreviewKeyDown(e);
+-            return;
+-        }
  
-     private void LoadHistory()
+         if (TodoDetailOverlay?.Visibility == Visibility.Visible && e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+         {
+@@ -1101,7 +1125,6 @@
+         if (key == Key.F1) return "shortcuts";
+         if (ctrl && key == Key.F) return "search";
+         if (key == Key.F5 || (ctrl && key == Key.R)) return "rescan";
+-        if (ctrl && !alt && key == Key.K) return "command";
+         if (!ctrl || alt) return null;
+         return key switch
+         {
+@@ -1149,7 +1172,6 @@
+             "F5 / Ctrl+R　重新扫描本机软件\n" +
+             "Ctrl+1~7　依次直达：总览、可更新（含待确认）、更新记录、绿色版、软件推荐、外设电量、解除占用\n" +
+             "Ctrl+0　打开设置\n" +
+-            "Ctrl+K　打开快速跳转：输入页面或操作名称，↑↓ 选择、Enter 执行\n" +
+             "Ctrl+T　打开待办记事并聚焦输入框\n" +
+             "Enter　添加待办（在快速输入框里按 Shift+Enter 展开备注）\n" +
+             "Ctrl+Enter　保存待办编辑；在待办备注框里快速添加\n" +
+@@ -1166,7 +1188,8 @@
+     private void Nav_Checked(object sender, RoutedEventArgs e)
      {
-         var all = Storage.LoadHistory();
-         int failed = all.Count(e => !e.Success);
-         var list = _historyFailedOnly ? all.Where(e => !e.Success).ToList() : all;
-+
-+        // 先用本地注册表与快捷方式毫秒级同步取一轮真实图标；剩下的后台深度定位主程序 exe。
-+        var pending = new List<HistoryEntry>();
-+        foreach (var e in list)
-+        {
-+            var fast = HistoryIconResolver.ResolveFast(e);
-+            if (fast != null) e.Icon = fast;
-+            else pending.Add(e);
-+        }
-+
-         var view = new System.Windows.Data.ListCollectionView(list);
-         view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(HistoryEntry.DateGroup)));
-         ListHistory.ItemsSource = view;
-+
-+        int token = ++_historyIconToken;
-+        if (pending.Count > 0)
-+        {
-+            _ = Task.Run(() =>
-+            {
-+                foreach (var e in pending)
-+                {
-+                    if (token != _historyIconToken) return;
-+                    e.Icon = HistoryIconResolver.ResolveDeep(e);
-+                }
-+            }).ContinueWith(_ =>
-+            {
-+                Dispatcher.BeginInvoke(new Action(() =>
-+                {
-+                    if (token == _historyIconToken && ListHistory != null) ListHistory.Items.Refresh();
-+                }));
-+            }, TaskScheduler.Default);
-+        }
-         if (TxtHistorySummary != null)
-             TxtHistorySummary.Text = all.Count == 0
-                 ? ""
-@@ -2525,14 +2580,15 @@
-         {
-             var exe = Environment.ProcessPath;
-             if (string.IsNullOrEmpty(exe)) return;
-+            // 先发起 UAC 提权启动（带 --restarted，新进程最多等旧实例释放互斥锁 8 秒）；若用户取消 UAC 则保持当前实例不动
-             Process.Start(new ProcessStartInfo { FileName = exe, Arguments = "--restarted", UseShellExecute = true, Verb = "runas" });
--            _allowExit = true;
--            (System.Windows.Application.Current as App)?.ReleaseSingleInstance();
--            System.Windows.Application.Current.Shutdown();
-+            // 提权进程已拉起后：当前实例走统一优雅退出（_allowExit=true、销毁托盘、保存窗口位置、真正退出并释放单实例锁）
-+            try { if (!_skipBoundsSave) SaveWindowBounds(); } catch { }
-+            ExitApplication();
-         }
-         catch (Win32Exception)
-         {
--        // 用户取消了 UAC 授权，保持现状
-+            // 用户取消了 UAC 授权，保持现状
-         }
-         catch (Exception ex)
-         {
-@@ -2554,20 +2610,47 @@
+         if (PageOverview == null) return;
+-        if (ReferenceEquals(sender, NavOverview)) ShowPage(PageOverview);
++        if (ReferenceEquals(sender, NavFreeTier)) ShowPage(PageFreeTier);
++        else if (ReferenceEquals(sender, NavOverview)) ShowPage(PageOverview);
+         else if (ReferenceEquals(sender, NavVerified)) ShowPage(PageVerified);
+         else if (ReferenceEquals(sender, NavGreen)) ShowPage(PageGreen);
+         else if (ReferenceEquals(sender, NavPicks)) ShowPage(PagePicks);
+@@ -1190,7 +1213,7 @@
+             ["PageGreen"] = NavGreen, ["PagePicks"] = NavPicks,
+             ["PageBattery"] = NavBattery, ["PageTodo"] = NavTodo, ["PageRelease"] = NavRelease, ["PageLayout"] = NavLayout,
+             ["PageUsage"] = NavUsage, ["PageTimeUse"] = NavTimeUse, ["PageHistory"] = NavHistory,
+-            ["PageSettings"] = NavSettings, ["PageAbout"] = NavAbout,
++            ["PageSettings"] = NavSettings, ["PageAbout"] = NavAbout, ["PageFreeTier"] = NavFreeTier,
+         };
+         if (!string.IsNullOrEmpty(_settings?.LastPage) && map.TryGetValue(_settings.LastPage, out var rb) && rb != null)
+             rb.IsChecked = true;
+@@ -1223,8 +1246,9 @@
+     private void ShowPage(FrameworkElement page)
      {
-         var exe = Environment.ProcessPath;
-         if (string.IsNullOrEmpty(exe)) return;
--        _allowExit = true;
--        SaveWindowBounds();
--        (System.Windows.Application.Current as App)?.ReleaseSingleInstance();
-+
+         _lastPageName = page.Name ?? "PageOverview";
+-        foreach (var p in new FrameworkElement[] { PageOverview, PageVerified, PageGreen, PagePicks, PageBattery, PageRelease, PageLayout, PageUsage, PageTimeUse, PageTodo, PageHistory, PageSettings, PageAbout })
