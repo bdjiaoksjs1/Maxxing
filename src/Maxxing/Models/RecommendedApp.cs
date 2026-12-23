@@ -83,6 +83,12 @@ public static class RecommendationCatalog
         "geek.exe", "geek64.exe", "localsend_app.exe", "QuickLook.exe", "PureRef.exe",
         "Honeyview.exe", "Folia.exe", "SystemInformer.exe", "SystemInformer-x64.exe",
         "CiteSpace.exe",
+        "7zFM.exe", "7zG.exe", "NanaZip.exe", "SpaceSniffer.exe", "TreeSizeFree.exe",
+        "RevoUnin.exe", "BCUninstaller.exe", "Autoruns64.exe", "Autoruns.exe", "Dism++x64.exe", "Dism++x86.exe",
+        "PowerToys.exe", "Ditto.exe", "ShareX.exe", "UniGetUI.exe",
+        "i_view64.exe", "i_view32.exe", "krita.exe", "gimp-3.exe", "gimp-2.10.exe", "gimp.exe",
+        "foobar2000.exe", "SumatraPDF.exe", "calibre.exe", "ebook-viewer.exe",
+        "Obsidian.exe", "draw.io.exe",
     };
 
     public static List<RecommendedApp> BuildAll(Dictionary<string, string>? manualPaths = null)
@@ -243,6 +249,237 @@ public static class RecommendationCatalog
                 Glyph = "\uE8A5", AccentHex = "#3B6FD4",
                 CandidatePaths = { @"C:\Program Files (x86)\CiteSpace\CiteSpace.exe", @"C:\Program Files\CiteSpace\CiteSpace.exe" },
                 ExeNames = { "CiteSpace.exe" }
+            },
+
+            // ==================== 新增 20 款同方向优质工具（官网与 winget ID 均已核验） ====================
+            // --- 文件与磁盘 ---
+            new()
+            {
+                Id = "7zip", Name = "7-Zip", Category = "文件与磁盘",
+                Tagline = "免费开源、压缩率极高的压缩解压标杆",
+                Description = "压缩解压领域的老牌标杆，支持 7z、ZIP、TAR、GZIP、XZ 等几十种格式解压与 RAR 解包，7z 格式压缩率极高，全程无广告、不弹窗。",
+                OfficialUrl = "https://www.7-zip.org/", WingetId = "7zip.7zip",
+                Publisher = "Igor Pavlov", License = "免费开源（LGPL-2.1）",
+                Glyph = "\uE8B7", AccentHex = "#D97706",
+                CandidatePaths = { @"C:\Program Files\7-Zip\7zFM.exe", @"C:\Program Files (x86)\7-Zip\7zFM.exe" },
+                ExeNames = { "7zFM.exe", "7zG.exe" }
+            },
+            new()
+            {
+                Id = "nanazip", Name = "NanaZip", Category = "文件与磁盘",
+                Tagline = "原生适配 Win11 新右键菜单的开源压缩工具",
+                Description = "基于 7-Zip 深度改造的现代压缩软件，直接融入 Windows 11 一级右键菜单，不用多点一层「显示更多选项」，支持深色模式与菜单图标预览。",
+                OfficialUrl = "https://github.com/M2Team/NanaZip", WingetId = "M2Team.NanaZip",
+                Publisher = "Kenji Mouri / M2Team", License = "免费开源（MIT）",
+                Glyph = "\uE8B7", AccentHex = "#2563EB",
+                CandidatePaths = { @"C:\Program Files\NanaZip\NanaZip.exe", @"C:\Program Files (x86)\NanaZip\NanaZip.exe" },
+                ExeNames = { "NanaZip.exe" }
+            },
+            new()
+            {
+                Id = "spacesniffer", Name = "SpaceSniffer", Category = "文件与磁盘",
+                Tagline = "用色块地图一眼找出吃掉硬盘的大文件夹",
+                Description = "把目录结构画成层层嵌套的色块树图，方块越大越占空间，点击即可下钻。和列表类工具互补，适合一眼看出硬盘空间都堆在哪一层。",
+                OfficialUrl = "https://www.uderzo.it/main_products/space_sniffer/", WingetId = "UderzoSoftware.SpaceSniffer",
+                Publisher = "Uderzo Software", License = "免费",
+                Glyph = "\uE9D2", AccentHex = "#CA8A04",
+                CandidatePaths = { @"C:\Program Files\SpaceSniffer\SpaceSniffer.exe", @"C:\Program Files (x86)\SpaceSniffer\SpaceSniffer.exe" },
+                ExeNames = { "SpaceSniffer.exe" }
+            },
+            new()
+            {
+                Id = "treesize", Name = "TreeSize Free", Category = "文件与磁盘",
+                Tagline = "像资源管理器一样展开目录树看每层占用",
+                Description = "把磁盘扫描结果变成带体积、百分比和文件数的树状列表，按大小一键排序，谁藏在深层子目录里一目了然，右键可直接跳转资源管理器处理。",
+                OfficialUrl = "https://www.jam-software.com/treesize_free", WingetId = "JAMSoftware.TreeSize.Free",
+                Publisher = "JAM Software", License = "免费版（另有付费专业版）",
+                Glyph = "\uE8B7", AccentHex = "#16A34A",
+                CandidatePaths = { @"C:\Program Files\JAM Software\TreeSize Free\TreeSizeFree.exe", @"C:\Program Files (x86)\JAM Software\TreeSize Free\TreeSizeFree.exe" },
+                ExeNames = { "TreeSizeFree.exe" }
+            },
+            // --- 卸载与系统 ---
+            new()
+            {
+                Id = "revo", Name = "Revo Uninstaller", Category = "卸载与系统",
+                Tagline = "先跑自带卸载，再扫残留注册表与文件夹",
+                Description = "先调用软件自带卸载程序，再追踪扫描剩余文件、文件夹和注册表项；自带「猎人模式」可把图标拖到顽固程序上直接定位卸载。",
+                OfficialUrl = "https://www.revouninstaller.com/zh/products/revo-uninstaller-free/", WingetId = "RevoUninstaller.RevoUninstaller",
+                Publisher = "VS Revo Group", License = "免费（有付费专业版）",
+                RiskLevel = "中", RiskNote = "卸载时会扫描并清理残留项，删除注册表或系统文件前请核对确认列表",
+                Glyph = "\uE74D", AccentHex = "#DC2626",
+                CandidatePaths = { @"C:\Program Files\Revo Uninstaller\RevoUnin.exe", @"C:\Program Files (x86)\Revo Uninstaller\RevoUnin.exe" },
+                ExeNames = { "RevoUnin.exe" }
+            },
+            new()
+            {
+                Id = "bcuninstaller", Name = "Bulk Crap Uninstaller", Category = "卸载与系统",
+                Tagline = "一键批量清理预装软件与捆绑全家桶",
+                Description = "开源批量卸载神器，能识别捆绑预装软件、孤儿卸载项和 Store 应用，一次勾选多个软件静默批量卸载，清理新电脑预装软件特别省事。",
+                OfficialUrl = "https://www.bcuninstaller.com/", WingetId = "Klocman.BulkCrapUninstaller",
+                Publisher = "Marcin Szeniak (Klocman)", License = "免费开源（Apache-2.0）",
+                RiskLevel = "中", RiskNote = "支持一次批量卸载多个软件，执行前请仔细核对勾选的卸载清单",
+                Glyph = "\uE74D", AccentHex = "#475569",
+                CandidatePaths = { @"C:\Program Files\BCUninstaller\BCUninstaller.exe", @"C:\Program Files (x86)\BCUninstaller\BCUninstaller.exe" },
+                ExeNames = { "BCUninstaller.exe" }
+            },
+            new()
+            {
+                Id = "autoruns", Name = "Autoruns", Category = "卸载与系统",
+                Tagline = "比任务管理器更彻底的开机自启动排查工具",
+                Description = "微软官方出品，列出计划任务、服务、驱动、资源管理器插件、浏览器扩展等十几类自启入口，支持一键验证数字签名和 VirusTotal 查询。",
+                OfficialUrl = "https://learn.microsoft.com/sysinternals/downloads/autoruns", WingetId = "Microsoft.Sysinternals.Autoruns",
+                Publisher = "Microsoft Sysinternals", License = "免费（微软官方工具）",
+                Glyph = "\uE768", AccentHex = "#0078D4",
+                CandidatePaths = { @"C:\Program Files\Autoruns\Autoruns64.exe", @"C:\Program Files\Sysinternals\Autoruns64.exe", @"C:\Program Files (x86)\Sysinternals\Autoruns.exe" },
+                ExeNames = { "Autoruns64.exe", "Autoruns.exe" }
+            },
+            new()
+            {
+                Id = "dismpp", Name = "Dism++", Category = "卸载与系统",
+                Tagline = "图形化 DISM 神器：清更新缓存、系统精简与备份",
+                Description = "把 Windows 底层 DISM 命令做成图形界面：清理 WinSxS 旧更新备份、过期驱动与系统日志，管理开机启动与系统优化开关，还能备份还原系统镜像。",
+                OfficialUrl = "https://github.com/Chuyu-Team/Dism-Multi-language", WingetId = "ChuyuTeam.DISM++",
+                Publisher = "Chuyu Team（初雨团队）", License = "免费开源（MIT）",
+                RiskLevel = "中", RiskNote = "会调用 DISM 清理更新缓存与修改系统设置，精简系统组件时请谨慎勾选",
+                Glyph = "\uE713", AccentHex = "#0284C7",
+                CandidatePaths = { @"C:\Program Files\Dism++\Dism++x64.exe", @"C:\Program Files (x86)\Dism++\Dism++x86.exe" },
+                ExeNames = { "Dism++x64.exe", "Dism++x86.exe" }
+            },
+            // --- 效率与传输 ---
+            new()
+            {
+                Id = "powertoys", Name = "PowerToys", Category = "效率与传输",
+                Tagline = "微软官方效率外挂合集，装机经典工具箱",
+                Description = "微软官方效率工具箱：FancyZones 自定义分屏、PowerRename 批量正则改名、PowerToys Run 键盘启动、Color Picker 取色、窗口置顶与 OCR 文本提取，一套顶十个小工具。",
+                OfficialUrl = "https://learn.microsoft.com/windows/powertoys/", WingetId = "Microsoft.PowerToys",
+                Publisher = "Microsoft Corporation", License = "免费开源（MIT）",
+                Glyph = "\uE8FD", AccentHex = "#2F6BFF",
+                CandidatePaths = { @"C:\Program Files\PowerToys\PowerToys.exe", @"C:\Program Files\PowerToys\WinUI3Apps\PowerToys.exe" },
+                ExeNames = { "PowerToys.exe" }
+            },
+            new()
+            {
+                Id = "ditto", Name = "Ditto", Category = "效率与传输",
+                Tagline = "不再怕刚复制的内容被覆盖的剪贴板历史库",
+                Description = "常驻系统托盘的剪贴板历史库，自动保存复制过的文字、图片与文件路径，支持关键词搜索、置顶常用片段和分组，写论文、填表或整理资料时极其顺手。",
+                OfficialUrl = "https://ditto-cp.sourceforge.io/", WingetId = "Ditto.Ditto",
+                Publisher = "Scott Brogden", License = "免费开源（GPL-3.0）",
+                Glyph = "\uE9D5", AccentHex = "#3730A3",
+                CandidatePaths = { @"C:\Program Files\Ditto\Ditto.exe", @"C:\Program Files (x86)\Ditto\Ditto.exe" },
+                ExeNames = { "Ditto.exe" }
+            },
+            new()
+            {
+                Id = "sharex", Name = "ShareX", Category = "效率与传输",
+                Tagline = "截图、滚动长截图、OCR、录屏与 GIF 全能工具箱",
+                Description = "开源截图领域的瑞士军刀：支持网页/窗口滚动截图、屏幕 OCR 提取文字、标注贴图、颜色拾取、屏幕录制与 GIF 动图录制，做演示动图非常方便。",
+                OfficialUrl = "https://getsharex.com/", WingetId = "ShareX.ShareX",
+                Publisher = "ShareX Team", License = "免费开源（GPL-3.0）",
+                Glyph = "\uE722", AccentHex = "#16A34A",
+                CandidatePaths = { @"C:\Program Files\ShareX\ShareX.exe", @"C:\Program Files (x86)\ShareX\ShareX.exe" },
+                ExeNames = { "ShareX.exe" }
+            },
+            new()
+            {
+                Id = "unigetui", Name = "UniGetUI", Category = "效率与传输",
+                Tagline = "把 winget 等命令行包管理器变成图形商店",
+                Description = "原名 WingetUI，现由 Devolutions 维护：把 winget、Scoop、Chocolatey、pip、npm 等命令行包管理器装进清爽界面，支持发现新软件与批量安装更新。",
+                OfficialUrl = "https://devolutions.net/unigetui/", WingetId = "Devolutions.UniGetUI",
+                Publisher = "Devolutions Inc.", License = "免费开源（MIT）",
+                Glyph = "\uE896", AccentHex = "#0D9488",
+                CandidatePaths = { @"C:\Program Files\UniGetUI\UniGetUI.exe", @"C:\Program Files\Devolutions\UniGetUI\UniGetUI.exe", @"C:\Program Files (x86)\UniGetUI\UniGetUI.exe" },
+                ExeNames = { "UniGetUI.exe" }
+            },
+            // --- 看图与设计 ---
+            new()
+            {
+                Id = "irfanview", Name = "IrfanView", Category = "看图与设计",
+                Tagline = "体积极小、打开超快的经典看图与批量转换工具",
+                Description = "只有几 MB 的老牌看图软件，支持 RAW、PSD、多页 TIFF 等大量格式，自带批量改尺寸、批量转 WebP/JPG/PNG、批量加水印功能，比系统照片应用快得多。",
+                OfficialUrl = "https://www.irfanview.com/", WingetId = "IrfanSkiljan.IrfanView",
+                Publisher = "Irfan Skiljan", License = "免费（个人及非商业用途）",
+                Glyph = "\uEB9F", AccentHex = "#EA580C",
+                CandidatePaths = { @"C:\Program Files\IrfanView\i_view64.exe", @"C:\Program Files (x86)\IrfanView\i_view32.exe" },
+                ExeNames = { "i_view64.exe", "i_view32.exe" }
+            },
+            new()
+            {
+                Id = "krita", Name = "Krita", Category = "看图与设计",
+                Tagline = "专业画师口碑极高的免费开源绘画软件",
+                Description = "专注数字绘画与插画的自由开源软件，笔刷引擎细腻，支持手绘板压感与防抖、多图层蒙版、动画帧制作与矢量工具，界面逻辑贴近专业绘图软件。",
+                OfficialUrl = "https://krita.org/", WingetId = "KDE.Krita",
+                Publisher = "Krita Foundation", License = "免费开源（GPL-3.0）",
+                Glyph = "\uE70F", AccentHex = "#6366F1",
+                CandidatePaths = { @"C:\Program Files\Krita (x64)\bin\krita.exe", @"C:\Program Files\Krita\bin\krita.exe" },
+                ExeNames = { "krita.exe" }
+            },
+            new()
+            {
+                Id = "gimp", Name = "GIMP", Category = "看图与设计",
+                Tagline = "免费开源的专业修图与图像处理替代方案",
+                Description = "跨平台开源图像编辑器，支持图层、通道、蒙版、路径、色彩校正与海量滤镜插件，能打开 PSD 文件，修图合成、调整论文配图分辨率与色彩空间都够用。",
+                OfficialUrl = "https://www.gimp.org/", WingetId = "GIMP.GIMP",
+                Publisher = "The GIMP Team", License = "免费开源（GPL-3.0）",
+                Glyph = "\uE7B3", AccentHex = "#B45309",
+                CandidatePaths = { @"C:\Program Files\GIMP 3\bin\gimp-3.exe", @"C:\Program Files\GIMP 2\bin\gimp-2.10.exe", @"C:\Program Files\GIMP 3\bin\gimp.exe" },
+                ExeNames = { "gimp-3.exe", "gimp-2.10.exe", "gimp.exe" }
+            },
+            // --- 音乐与阅读 ---
+            new()
+            {
+                Id = "foobar2000", Name = "foobar2000", Category = "音乐与阅读",
+                Tagline = "极致轻量纯净的本地音乐播放器常青树",
+                Description = "资深本地音乐播放器，不到 20 MB、几乎不占内存，解码格式全覆盖、支持无缝播放与高品质音频输出，界面可通过组件自由定制并支持歌词显示。",
+                OfficialUrl = "https://www.foobar2000.org/", WingetId = "PeterPawlowski.foobar2000",
+                Publisher = "Peter Pawlowski", License = "免费",
+                Glyph = "\uE8D6", AccentHex = "#0284C7",
+                CandidatePaths = { @"C:\Program Files\foobar2000\foobar2000.exe", @"C:\Program Files (x86)\foobar2000\foobar2000.exe" },
+                ExeNames = { "foobar2000.exe" }
+            },
+            new()
+            {
+                Id = "sumatrapdf", Name = "SumatraPDF", Category = "音乐与阅读",
+                Tagline = "秒开百页 PDF 论文的极简阅读器",
+                Description = "启动瞬开、翻页丝滑的极简阅读器，支持 PDF、EPUB、MOBI、DjVu、CBZ/CBR 漫画与 CHM 文档，支持双页视图、夜间模式、朗读与多标签同时对照文献。",
+                OfficialUrl = "https://www.sumatrapdfreader.org/", WingetId = "SumatraPDF.SumatraPDF",
+                Publisher = "Krzysztof Kowalczyk", License = "免费开源（GPL-3.0）",
+                Glyph = "\uE8A5", AccentHex = "#DC2626",
+                CandidatePaths = { @"C:\Program Files\SumatraPDF\SumatraPDF.exe", @"C:\Program Files (x86)\SumatraPDF\SumatraPDF.exe" },
+                ExeNames = { "SumatraPDF.exe" }
+            },
+            new()
+            {
+                Id = "calibre", Name = "Calibre", Category = "音乐与阅读",
+                Tagline = "电子书收藏、格式互转与阅读的一站式工具",
+                Description = "电子书管理界的事实标准：自动抓取封面与简介元数据、整理书库，支持 EPUB、MOBI、AZW3、PDF 高质量互转，内置阅读器与电子书编辑器。",
+                OfficialUrl = "https://calibre-ebook.com/zh_CN", WingetId = "calibre.calibre",
+                Publisher = "Kovid Goyal", License = "免费开源（GPL-3.0）",
+                Glyph = "\uE8F1", AccentHex = "#059669",
+                CandidatePaths = { @"C:\Program Files\Calibre2\calibre.exe", @"C:\Program Files\calibre\calibre.exe", @"C:\Program Files (x86)\Calibre\calibre.exe" },
+                ExeNames = { "calibre.exe", "ebook-viewer.exe" }
+            },
+            // --- 科研工具 ---
+            new()
+            {
+                Id = "obsidian", Name = "Obsidian", Category = "科研工具",
+                Tagline = "用双向链接把文献笔记串成自己的知识网",
+                Description = "基于本地 Markdown 文件的双向链接笔记软件，数据存在本机，支持反向链接、关系图谱、标签与 Canvas 白板，适合做文献卡片、综述提纲与长期知识沉淀。",
+                OfficialUrl = "https://obsidian.md/", WingetId = "Obsidian.Obsidian",
+                Publisher = "Obsidian", License = "个人使用免费",
+                Glyph = "\uE71B", AccentHex = "#7C3AED",
+                CandidatePaths = { @"C:\Program Files\Obsidian\Obsidian.exe", @"C:\Program Files (x86)\Obsidian\Obsidian.exe" },
+                ExeNames = { "Obsidian.exe" }
+            },
+            new()
+            {
+                Id = "drawio", Name = "draw.io", Category = "科研工具",
+                Tagline = "画技术路线图、机制图与汇报流程图的利器",
+                Description = "免费无水印的桌面绘图工具（diagrams.net 桌面版），内置海量流程图与示意图模板，支持对齐吸附、自动排版、导出 SVG/PDF/高清 PNG，画技术路线图很顺手。",
+                OfficialUrl = "https://www.drawio.com/", WingetId = "JGraph.Draw",
+                Publisher = "JGraph", License = "免费开源",
+                Glyph = "\uE735", AccentHex = "#F59E0B",
+                CandidatePaths = { @"C:\Program Files\draw.io\draw.io.exe", @"C:\Program Files (x86)\draw.io\draw.io.exe" },
+                ExeNames = { "draw.io.exe" }
             },
         };
 

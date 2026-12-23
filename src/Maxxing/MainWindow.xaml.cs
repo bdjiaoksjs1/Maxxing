@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private AppSettings _settings = new();
     private ScanOutcome? _outcome;
     private List<UpdateItem> _verifiedAll = new();
+    private List<UpdateItem> _updatableAll = new();
     private HashSet<string> _ignoredUpdateIds = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> _excludedPortableDirs = new(StringComparer.OrdinalIgnoreCase);
     private List<PortableItem> _portablesAll = new();
@@ -577,7 +578,7 @@ public partial class MainWindow : Window
 
         var pages = new FrameworkElement?[]
         {
-            PageOverview, PageVerified, PageUncertain, PageIntercepted, PageGreen, PageBattery,
+            PageOverview, PageVerified, PageGreen, PageBattery,
             PageRelease, PagePicks, PageLayout, PageUsage, PageTimeUse, PageTodo, PageHistory, PageSettings, PageAbout
         };
         foreach (var page in pages)
@@ -655,7 +656,7 @@ public partial class MainWindow : Window
             var normalNav = (Style)FindResource("NavRadio");
             var navItems = new (RadioButton Rb, string Tip)[]
             {
-                (NavOverview, "总览"), (NavVerified, "可更新"), (NavUncertain, "待确认"), (NavIntercepted, "已拦截误报"),
+                (NavOverview, "总览"), (NavVerified, "可更新"),
                 (NavHistory, "更新记录"), (NavGreen, "绿色版"), (NavPicks, "软件推荐"), (NavBattery, "外设电量"),
                 (NavTodo, "待办记事"), (NavRelease, "解除占用"), (NavLayout, "桌面布局"), (NavUsage, "AI 额度"), (NavTimeUse, "使用时长"),
                 (NavSettings, "设置"), (NavAbout, "关于")
@@ -668,7 +669,6 @@ public partial class MainWindow : Window
             }
 
             BtnDevResetSidebar.Visibility = compact ? Visibility.Collapsed : _devResetWideVisibility;
-            SidebarInfoBorder.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
             TopBarRow.Height = new GridLength(compact ? 38 : 50);
             TopBarButtons.Margin = compact ? new Thickness(0, 0, 8, 0) : new Thickness(0, 0, 12, 0);
 
@@ -752,13 +752,14 @@ public partial class MainWindow : Window
     {
         TxtOverviewSub.Text = "点击左侧「重新扫描」，或按 F5 手动检测本机软件更新。";
         TxtLastScan.Text = "上次扫描：未扫描";
-        TxtSidebarInfo.Text = "尚未扫描\n点击左侧「重新扫描」或按 F5 开始检测";
-        TxtSidebarInfo.ToolTip = null;
         TxtHeroTitle.Text = "尚未扫描";
         TxtHeroNumber.Text = "—";
         TxtHeroSub.Text = "启动时不自动检测更新。点击左侧「重新扫描」或按 F5 开始。";
         TxtHeroHint.Text = "手动扫描模式";
         BtnHeroUpdate.IsEnabled = false;
+        TxtStatVerified.Text = "—";
+        TxtStatUncertain.Text = "—";
+        TxtStatPortable.Text = "—";
         TxtPreviewEmpty.Text = "尚未扫描。点击左侧「重新扫描」或按 F5 开始检测。";
         TxtPreviewEmpty.Visibility = Visibility.Visible;
     }
@@ -1073,8 +1074,6 @@ public partial class MainWindow : Window
             {
                 "PageOverview" => NavOverview,
                 "PageVerified" => NavVerified,
-                "PageUncertain" => NavUncertain,
-                "PageIntercepted" => NavIntercepted,
                 "PageHistory" => NavHistory,
                 "PageGreen" => NavGreen,
                 "PagePicks" => NavPicks,
@@ -1108,13 +1107,11 @@ public partial class MainWindow : Window
         {
             Key.D1 or Key.NumPad1 => "PageOverview",
             Key.D2 or Key.NumPad2 => "PageVerified",
-            Key.D3 or Key.NumPad3 => "PageUncertain",
-            Key.D4 or Key.NumPad4 => "PageIntercepted",
-            Key.D5 or Key.NumPad5 => "PageHistory",
-            Key.D6 or Key.NumPad6 => "PageGreen",
-            Key.D7 or Key.NumPad7 => "PagePicks",
-            Key.D8 or Key.NumPad8 => "PageBattery",
-            Key.D9 or Key.NumPad9 => "PageRelease",
+            Key.D3 or Key.NumPad3 => "PageHistory",
+            Key.D4 or Key.NumPad4 => "PageGreen",
+            Key.D5 or Key.NumPad5 => "PagePicks",
+            Key.D6 or Key.NumPad6 => "PageBattery",
+            Key.D7 or Key.NumPad7 => "PageRelease",
             Key.D0 or Key.NumPad0 => "PageSettings",
             Key.T => "PageTodo",
             _ => null
@@ -1150,7 +1147,7 @@ public partial class MainWindow : Window
             "Ctrl+F　可更新页聚焦搜索；在待办页聚焦待办搜索\n" +
             "Esc　　取消正在进行的扫描；关闭待办详情（有未保存修改会先确认）或清空当前搜索 / 快速输入\n" +
             "F5 / Ctrl+R　重新扫描本机软件\n" +
-            "Ctrl+1~9　依次直达：总览、可更新、待确认、已拦截误报、更新记录、绿色版、软件推荐、外设电量、解除占用\n" +
+            "Ctrl+1~7　依次直达：总览、可更新（含待确认）、更新记录、绿色版、软件推荐、外设电量、解除占用\n" +
             "Ctrl+0　打开设置\n" +
             "Ctrl+K　打开快速跳转：输入页面或操作名称，↑↓ 选择、Enter 执行\n" +
             "Ctrl+T　打开待办记事并聚焦输入框\n" +
@@ -1171,8 +1168,6 @@ public partial class MainWindow : Window
         if (PageOverview == null) return;
         if (ReferenceEquals(sender, NavOverview)) ShowPage(PageOverview);
         else if (ReferenceEquals(sender, NavVerified)) ShowPage(PageVerified);
-        else if (ReferenceEquals(sender, NavUncertain)) ShowPage(PageUncertain);
-        else if (ReferenceEquals(sender, NavIntercepted)) ShowPage(PageIntercepted);
         else if (ReferenceEquals(sender, NavGreen)) ShowPage(PageGreen);
         else if (ReferenceEquals(sender, NavPicks)) ShowPage(PagePicks);
         else if (ReferenceEquals(sender, NavBattery)) ShowPage(PageBattery);
@@ -1191,8 +1186,8 @@ public partial class MainWindow : Window
         // 记忆上次停留的页面；没有记录或名称不认识时回到总览
         var map = new Dictionary<string, RadioButton>(StringComparer.OrdinalIgnoreCase)
         {
-            ["PageOverview"] = NavOverview, ["PageVerified"] = NavVerified, ["PageUncertain"] = NavUncertain,
-            ["PageIntercepted"] = NavIntercepted, ["PageGreen"] = NavGreen, ["PagePicks"] = NavPicks,
+            ["PageOverview"] = NavOverview, ["PageVerified"] = NavVerified, ["PageUncertain"] = NavVerified,
+            ["PageGreen"] = NavGreen, ["PagePicks"] = NavPicks,
             ["PageBattery"] = NavBattery, ["PageTodo"] = NavTodo, ["PageRelease"] = NavRelease, ["PageLayout"] = NavLayout,
             ["PageUsage"] = NavUsage, ["PageTimeUse"] = NavTimeUse, ["PageHistory"] = NavHistory,
             ["PageSettings"] = NavSettings, ["PageAbout"] = NavAbout,
@@ -1228,7 +1223,7 @@ public partial class MainWindow : Window
     private void ShowPage(FrameworkElement page)
     {
         _lastPageName = page.Name ?? "PageOverview";
-        foreach (var p in new FrameworkElement[] { PageOverview, PageVerified, PageUncertain, PageIntercepted, PageGreen, PagePicks, PageBattery, PageRelease, PageLayout, PageUsage, PageTimeUse, PageTodo, PageHistory, PageSettings, PageAbout })
+        foreach (var p in new FrameworkElement[] { PageOverview, PageVerified, PageGreen, PagePicks, PageBattery, PageRelease, PageLayout, PageUsage, PageTimeUse, PageTodo, PageHistory, PageSettings, PageAbout })
             p.Visibility = ReferenceEquals(p, page) ? Visibility.Visible : Visibility.Collapsed;
         if (ReferenceEquals(page, PageBattery)) RefreshBatteryData(silent: true);
         if (ReferenceEquals(page, PageTodo)) RefreshTodoPageOnShow();
@@ -1270,7 +1265,7 @@ public partial class MainWindow : Window
     {
         if (_isScanning || _isUpdating) return;
         _isScanning = true;
-        TxtHeroTitle.Text = "已核验可更新";
+        TxtHeroTitle.Text = "正在扫描…";
         BtnRescan.IsEnabled = false;
         BtnUpdateSelected.IsEnabled = false;
         _scanCts?.Dispose();
@@ -1369,7 +1364,8 @@ public partial class MainWindow : Window
 
     private void ApplyScanFailure(string message)
     {
-        TxtSidebarInfo.Text = "扫描失败，请确认 winget 可用后点击「重新扫描」。";
+        TxtLastScan.Text = "上次扫描：失败";
+        TxtLastScan.ToolTip = "扫描失败，请确认 winget 可用后点击「重新扫描」。\n" + message;
         Dialogs.AppDialog.Warn(this, "扫描失败", message);
     }
 
@@ -1386,9 +1382,12 @@ public partial class MainWindow : Window
         _ignoredUpdateIds = new HashSet<string>(ignored.Select(i => i.Id).Where(id => !string.IsNullOrWhiteSpace(id)), StringComparer.OrdinalIgnoreCase);
         var active = outcome.Items.Where(i => !_ignoredUpdateIds.Contains(i.Id)).ToList();
 
+        // 后端三分类保留：绿环 Verified 可直接更新，黄环 Uncertain 合入可更新页用颜色区分；
+        // Intercepted 不再在界面展示。批量更新只取 _verifiedAll（绿环），绝不带上黄环。
         _verifiedAll = active.Where(i => i.Status == VerifyStatus.Verified).ToList();
-        var uncertain = active.Where(i => i.Status == VerifyStatus.Uncertain).ToList();
-        var intercepted = active.Where(i => i.Status == VerifyStatus.Intercepted).ToList();
+        _updatableAll = active.Where(i => i.Status is VerifyStatus.Verified or VerifyStatus.Uncertain)
+            .OrderBy(i => i.Status == VerifyStatus.Verified ? 0 : 1)
+            .ToList();
         var excludedPortables = Storage.LoadExcludedPortables();
         _excludedPortableDirs = new HashSet<string>(excludedPortables.Select(p => NormalizeDirKey(p.DirPath)).Where(d => d.Length > 0), StringComparer.OrdinalIgnoreCase);
         _portablesAll = outcome.Portables.Where(p => !_excludedPortableDirs.Contains(NormalizeDirKey(p.DirPath)) && !_excludedPortableDirs.Contains(NormalizeDirKeySafe(p.ExePath))).ToList();
@@ -1406,57 +1405,48 @@ public partial class MainWindow : Window
         }
 
         SearchBox.Text = "";
-        ListVerified.ItemsSource = _verifiedAll;
-        ListUncertain.ItemsSource = uncertain;
-        ListIntercepted.ItemsSource = intercepted;
-        ListPreview.ItemsSource = _verifiedAll.Take(5).ToList();
+        ListVerified.ItemsSource = _updatableAll;
+        ListPreview.ItemsSource = _updatableAll.Take(5).ToList();
         ListGreen.ItemsSource = _portablesAll;
 
         int verifiedCount = _verifiedAll.Count;
-        int uncertainCount = uncertain.Count;
-        int interceptedCount = intercepted.Count;
+        int uncertainCount = _updatableAll.Count - verifiedCount;
         int pcount = _portablesAll.Count;
-        string v = verifiedCount.ToString();
-        UpdateOverviewStatsAnimated(verifiedCount, uncertainCount, interceptedCount, pcount, outcome.InstalledCount);
+        UpdateOverviewStatsAnimated(verifiedCount, uncertainCount, pcount, outcome.InstalledCount);
         if (!_interactionReady)
         {
-            TxtStatVerified.Text = v;
+            TxtStatVerified.Text = verifiedCount.ToString();
             TxtStatUncertain.Text = uncertainCount.ToString();
-            TxtStatIntercepted.Text = interceptedCount.ToString();
             TxtStatPortable.Text = pcount.ToString();
             TxtStatInstalled.Text = outcome.InstalledCount.ToString();
-            TxtHeroNumber.Text = v;
+            TxtHeroNumber.Text = verifiedCount.ToString();
         }
         TxtStatInstalledSub.Text = $"项已安装（其中 {outcome.WingetMatchedCount} 项可由 winget 管理）";
 
-        NavVerifiedCount.Text = v;
-        NavUncertainCount.Text = uncertainCount.ToString();
-        NavInterceptedCount.Text = interceptedCount.ToString();
+        NavVerifiedCount.Text = _updatableAll.Count.ToString();
         NavGreenCount.Text = pcount.ToString();
-        TxtChipVerified.Text = $"{verifiedCount} 项已核验";
-        TxtChipUncertain.Text = $"{uncertainCount} 项待确认";
-        TxtChipIntercepted.Text = $"{interceptedCount} 项已拦截";
+        TxtChipVerified.Text = uncertainCount > 0
+            ? $"{verifiedCount} 项可直接更新 · {uncertainCount} 项待确认"
+            : $"{verifiedCount} 项可更新";
         TxtChipGreen.Text = $"{pcount} 项绿色版";
         TxtLastScan.Text = $"上次扫描：{outcome.ScanTime:yyyy-MM-dd HH:mm:ss}";
+        TxtLastScan.ToolTip = outcome.Notices.Count > 0 ? string.Join("\n", outcome.Notices) : null;
+        TxtHeroTitle.Text = "可直接更新";
 
         TxtHeroSub.Text = verifiedCount > 0
-            ? $"这 {verifiedCount} 项已核对本机版本与 winget 清单；另有 {uncertainCount} 项待确认、{interceptedCount} 项误报被拦截、{pcount} 项绿色版已跳过自动更新。"
-            : (uncertainCount + interceptedCount + pcount > 0
-                ? $"当前没有已核验的更新；另有 {uncertainCount} 项待确认、{interceptedCount} 项误报被拦截、{pcount} 项绿色版已跳过自动更新。"
+            ? (uncertainCount > 0
+                ? $"{verifiedCount} 项可直接更新，另有 {uncertainCount} 项待确认已在「可更新」页用黄环标出。"
+                : $"{verifiedCount} 项可直接更新，本机版本与最新清单已逐项核对。")
+            : (uncertainCount > 0
+                ? $"没有可直接更新的软件；另有 {uncertainCount} 项待确认已用黄环标出，可在「可更新」页查看。"
                 : "所有纳入检测的软件都已是最新版本。");
-        TxtHeroHint.Text = verifiedCount > 0 ? $"共 {verifiedCount} 项 · 逐项执行并留痕" : "当前没有已核验的更新";
+        TxtHeroHint.Text = verifiedCount > 0 ? $"仅更新 {verifiedCount} 项绿环软件 · 逐项留痕" : "当前没有可直接更新的软件";
         BtnHeroUpdate.IsEnabled = verifiedCount > 0;
 
-        TxtSidebarInfo.Text = $"winget {outcome.WingetVersion} · {outcome.ScanTime:MM-dd HH:mm}\n已安装 {outcome.InstalledCount} 项 · {outcome.VerifiedCount} 项可更新\n绿色版 {pcount} 项 · 已跳过自动更新";
-        TxtSidebarInfo.ToolTip = outcome.Notices.Count > 0 ? string.Join("\n", outcome.Notices) : null;
-
-        TxtPreviewEmpty.Visibility = _verifiedAll.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        EmptyUncertain.Visibility = uncertain.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        EmptyIntercepted.Visibility = intercepted.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        TxtPreviewEmpty.Text = "本次扫描没有可更新或待确认的软件。";
+        TxtPreviewEmpty.Visibility = _updatableAll.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyGreen.Visibility = _portablesAll.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         _hasScanResult = true;
-        SetEmptyState(TxtEmptyUncertainIcon, TxtEmptyUncertainTitle, TxtEmptyUncertainSub, "\uE73E", "#0E8F63", "没有无法判断的条目", "本次扫描里所有条目都能明确判定。");
-        SetEmptyState(TxtEmptyInterceptedIcon, TxtEmptyInterceptedTitle, TxtEmptyInterceptedSub, "\uE733", "#2F6BFF", "本次扫描没有发现误报", "当前没有可更新的软件。");
         SetEmptyState(TxtEmptyGreenIcon, TxtEmptyGreenTitle, TxtEmptyGreenSub, "\uE7B8", "#0A8C99", "没有发现绿色版软件", "本机没有找到位于独立目录、且没有安装记录的便携软件。");
 
         _syncingCheckAll = true;
@@ -1485,11 +1475,11 @@ public partial class MainWindow : Window
                     WingetMatchedCount = outcome.WingetMatchedCount,
                     VerifiedCount = verifiedCount,
                     UncertainCount = uncertainCount,
-                    InterceptedCount = interceptedCount,
+                    InterceptedCount = active.Count(i => i.Status == VerifyStatus.Intercepted),
                     PortableCount = outcome.PortableCount,
                     DeepCheck = outcome.DeepCheck,
                     Verified = _verifiedAll.Select(i => new ScanSnapshotEntry { Id = i.Id, Name = i.Name, From = i.InstalledVersion, To = i.AvailableVersion }).ToList(),
-                    Uncertain = uncertain.Select(i => new ScanSnapshotEntry { Id = i.Id, Name = i.Name, From = i.InstalledVersion, To = i.AvailableVersion }).ToList(),
+                    Uncertain = active.Where(i => i.Status == VerifyStatus.Uncertain).Select(i => new ScanSnapshotEntry { Id = i.Id, Name = i.Name, From = i.InstalledVersion, To = i.AvailableVersion }).ToList(),
                     Notices = outcome.Notices.Take(20).ToList(),
                 });
             }
@@ -1780,12 +1770,8 @@ public partial class MainWindow : Window
     {
         if (_hasScanResult) return;
         SetEmptyState(TxtEmptyVerifiedIcon, TxtEmptyVerifiedTitle, TxtEmptyVerifiedSub, "\uE72C", "#66758C", "还没有扫描", "点击左侧「重新扫描」或按 F5 开始检测本机软件更新。");
-        SetEmptyState(TxtEmptyUncertainIcon, TxtEmptyUncertainTitle, TxtEmptyUncertainSub, "\uE72C", "#66758C", "还没有扫描", "扫描完成后，版本号无法可靠比较的条目会出现在这里。");
-        SetEmptyState(TxtEmptyInterceptedIcon, TxtEmptyInterceptedTitle, TxtEmptyInterceptedSub, "\uE72C", "#66758C", "还没有扫描", "扫描完成后，被判为误报的条目会出现在这里。");
         SetEmptyState(TxtEmptyGreenIcon, TxtEmptyGreenTitle, TxtEmptyGreenSub, "\uE72C", "#66758C", "还没有扫描", "扫描完成后，位于独立目录的便携软件会出现在这里。");
         EmptyVerified.Visibility = Visibility.Visible;
-        EmptyUncertain.Visibility = Visibility.Visible;
-        EmptyIntercepted.Visibility = Visibility.Visible;
         EmptyGreen.Visibility = Visibility.Visible;
         if (BtnEmptyClearSearch != null) BtnEmptyClearSearch.Visibility = Visibility.Collapsed;
         if (BtnEmptyRescan != null) BtnEmptyRescan.Visibility = Visibility.Visible;
@@ -1795,13 +1781,13 @@ public partial class MainWindow : Window
     private void UpdateVerifiedEmptyState()
     {
         bool filtered = SearchBox != null && SearchBox.Text.Trim().Length > 0;
-        int shown = _verifiedAll.Count;
+        int shown = _updatableAll.Count;
         if (filtered)
             shown = (ListVerified.ItemsSource as IEnumerable<UpdateItem>)?.Count() ?? 0;
 
         if (shown == 0)
         {
-            bool noUpdates = _verifiedAll.Count == 0;
+            bool noUpdates = _updatableAll.Count == 0;
             EmptyVerified.Visibility = Visibility.Visible;
             if (!_hasScanResult)
             {
@@ -1836,12 +1822,12 @@ public partial class MainWindow : Window
         if (BtnClearSearch != null) BtnClearSearch.Visibility = raw.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (SearchMagnifier != null) SearchMagnifier.Visibility = raw.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
         var q = raw.Trim();
-        if (q.Length == 0) ListVerified.ItemsSource = _verifiedAll;
+        if (q.Length == 0) ListVerified.ItemsSource = _updatableAll;
         else
-            ListVerified.ItemsSource = FilterVerifiedItems(_verifiedAll, q);
+            ListVerified.ItemsSource = FilterVerifiedItems(_updatableAll, q);
         // 筛选变化后只保留当前可见结果的勾选，避免把隐藏项一起更新
         var visible = new HashSet<UpdateItem>(VisibleVerified());
-        foreach (var it in _verifiedAll)
+        foreach (var it in _updatableAll)
             if (!visible.Contains(it)) it.IsSelected = false;
         UpdateVerifiedEmptyState();
         UpdateSelectionUi();
@@ -1859,18 +1845,19 @@ public partial class MainWindow : Window
     private void UpdateSelectionUi()
     {
         var visible = VisibleVerified();
-        int count = visible.Count(i => i.IsSelected);
+        var selectable = visible.Where(i => i.CanSelect).ToList();
+        int count = selectable.Count(i => i.IsSelected);
         bool filtered = SearchBox != null && SearchBox.Text.Trim().Length > 0;
-        TxtSelected.Text = filtered ? $"已选 {count} 项 · 匹配 {visible.Count} 项" : $"已选 {count} 项";
+        TxtSelected.Text = filtered ? $"已选 {count} 项 · 列表共 {visible.Count} 项" : $"已选 {count} 项";
         BtnUpdateSelected.Content = count > 0
             ? (filtered ? $"更新筛选结果 ({count})" : $"更新所选 ({count})")
             : "更新所选";
         BtnUpdateSelected.IsEnabled = count > 0 && !_isUpdating && !_isScanning;
-        if (CheckAll != null) CheckAll.IsEnabled = visible.Count > 0 && !_isUpdating && !_isScanning;
+        if (CheckAll != null) CheckAll.IsEnabled = selectable.Count > 0 && !_isUpdating && !_isScanning;
         if (!_syncingCheckAll && CheckAll != null)
         {
             _syncingCheckAll = true;
-            CheckAll.IsChecked = visible.Count > 0 && count == visible.Count;
+            CheckAll.IsChecked = selectable.Count > 0 && count == selectable.Count;
             _syncingCheckAll = false;
         }
     }
@@ -1878,7 +1865,7 @@ public partial class MainWindow : Window
     private void CheckAll_Click(object sender, RoutedEventArgs e)
     {
         bool c = CheckAll.IsChecked == true;
-        foreach (var it in VisibleVerified()) it.IsSelected = c;
+        foreach (var it in VisibleVerified()) it.IsSelected = c && it.CanSelect;
         UpdateSelectionUi();
     }
 
@@ -1969,7 +1956,7 @@ public partial class MainWindow : Window
     {
         if (_verifiedAll.Count == 0 || _isUpdating || _isScanning) return;
         int n = _verifiedAll.Count;
-        if (!Confirm("一键更新全部", $"将更新全部 {n} 项已核验软件。\n\n更新过程中可能弹出系统权限提示（UAC），请选择“是”；部分软件会自动关闭并重启。", "开始更新")) return;
+        if (!Confirm("一键更新全部", $"将更新全部 {n} 项可直接更新（绿环）的软件。\n\n更新过程中可能弹出系统权限提示（UAC），请选择“是”；部分软件会自动关闭并重启。", "开始更新")) return;
         await RunUpdatesAsync(_verifiedAll.ToList());
     }
 
@@ -1977,10 +1964,10 @@ public partial class MainWindow : Window
     {
         if (_isUpdating || _isScanning) return;
         // 只更新当前可见（筛选后）列表里勾选的项，隐藏项不会被带上
-        var items = VisibleVerified().Where(i => i.IsSelected).ToList();
+        var items = VisibleVerified().Where(i => i.IsSelected && i.CanSelect).ToList();
         if (items.Count == 0) return;
         bool filtered = SearchBox != null && SearchBox.Text.Trim().Length > 0;
-        string scope = filtered ? $"当前筛选结果中选中的 {items.Count} 项已核验软件（搜索词：{SearchBox!.Text.Trim()}）" : $"选中的 {items.Count} 项已核验软件";
+        string scope = filtered ? $"当前筛选结果中选中的 {items.Count} 项可直接更新的软件（搜索词：{SearchBox!.Text.Trim()}）" : $"选中的 {items.Count} 项可直接更新的软件";
         if (!Confirm("更新所选", $"将更新{scope}。\n\n更新过程中可能弹出系统权限提示（UAC），请选择“是”。", "开始更新")) return;
         await RunUpdatesAsync(items);
     }
@@ -4869,6 +4856,19 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         await Task.Delay(200);
         UpdateLayout();
         CapturePicksTo(outBase);
+        // 额外截一张「未安装可尝试」筛选视图，验证新推荐工具排在最前、徽标和按钮正常
+        _pickCategory = "未安装可尝试";
+        BuildPickCategories();
+        RenderPicks();
+        var sv0 = FindVisualChild<ScrollViewer>(PagePicks);
+        if (sv0 != null) sv0.ScrollToTop();
+        await Task.Delay(200);
+        UpdateLayout();
+        string dir0 = System.IO.Path.GetDirectoryName(outBase) ?? "";
+        CaptureVisualTo((FrameworkElement)Content, System.IO.Path.Combine(dir0, "picks-uninstalled.png"));
+        _pickCategory = "全部推荐";
+        BuildPickCategories();
+        RenderPicks();
         var sv = FindVisualChild<ScrollViewer>(PagePicks);
         if (sv != null && sv.ScrollableHeight > 1)
         {
@@ -5125,7 +5125,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
 
     private void BuildPickCategories()
     {
-        var cats = new List<string> { "全部推荐" };
+        var cats = new List<string> { "全部推荐", "未安装可尝试" };
         foreach (var c in _picksAll.Select(a => a.Category).Distinct())
             if (!cats.Contains(c)) cats.Add(c);
         if (!cats.Contains(_pickCategory)) _pickCategory = "全部推荐";
@@ -5156,14 +5156,23 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
     private void RenderPicks()
     {
         if (!_picksUiReady || PicksListPanel == null) return;
-        var shown = _pickCategory == "全部推荐" ? _picksAll : _picksAll.Where(a => a.Category == _pickCategory).ToList();
+        IEnumerable<RecommendedApp> query = _pickCategory switch
+        {
+            "全部推荐" => _picksAll,
+            "未安装可尝试" => _picksAll.Where(a => !a.IsInstalled),
+            _ => _picksAll.Where(a => a.Category == _pickCategory),
+        };
+        var shown = query.OrderBy(a => a.IsInstalled ? 1 : 0).ToList();
         int installed = _picksAll.Count(a => a.IsInstalled);
-        TxtPicksSummary.Text = installed == _picksAll.Count
-            ? $"共整理 {_picksAll.Count} 款工具 · 已检测到全部 {installed} 款"
-            : $"共整理 {_picksAll.Count} 款工具 · 已检测到 {installed} 款（其余 {_picksAll.Count - installed} 款没找到，可手动定位）";
-        TxtPicksHint.Text = $"当前筛选：{_pickCategory}（{shown.Count} 款）· 安装状态来自本机 exe 真实版本号"
+        int uninstalled = _picksAll.Count - installed;
+        TxtPicksSummary.Text = uninstalled == 0
+            ? $"共整理 {_picksAll.Count} 款工具 · 本机已全部安装"
+            : $"共整理 {_picksAll.Count} 款同方向口碑工具 · 本机已装 {installed} 款 · 还有 {uninstalled} 款新工具值得一试";
+        TxtPicksHint.Text = $"当前筛选：{_pickCategory}（{shown.Count} 款）· 未安装的新工具优先排在前面，可一键安装或复制 winget 命令"
                             + (_picksScanSummary.Length > 0 ? $" · 扫描范围：{_picksScanSummary}" : "")
                             + $" · {DateTime.Now:HH:mm:ss}";
+        if (TxtPicksChip != null)
+            TxtPicksChip.Text = $"{_picksAll.Count} 款工具 · {uninstalled} 款新工具可试";
         PicksListPanel.Children.Clear();
         foreach (var app in shown) PicksListPanel.Children.Add(BuildPickCard(app));
     }
@@ -5201,15 +5210,15 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
 
         var state = new Border
         {
-            Background = new SolidColorBrush(app.IsInstalled ? Color.FromRgb(226, 246, 238) : Color.FromRgb(238, 241, 246)),
+            Background = new SolidColorBrush(app.IsInstalled ? Color.FromRgb(226, 246, 238) : Color.FromRgb(232, 240, 255)),
             CornerRadius = UiTokens.RadiusSm, Padding = new Thickness(8, 3, 8, 3), VerticalAlignment = VerticalAlignment.Top
         };
         state.Child = new TextBlock
         {
-            Text = app.IsInstalled ? (app.InstalledVersion.Length > 0 ? "v" + app.InstalledVersion : "已安装") : "未检测到",
+            Text = app.IsInstalled ? (app.InstalledVersion.Length > 0 ? "v" + app.InstalledVersion : "已安装") : "未安装 · 值得一试",
             FontSize = UiTokens.Micro, FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(app.IsInstalled ? Color.FromRgb(14, 143, 99) : Color.FromRgb(95, 110, 140)),
-            ToolTip = app.IsInstalled ? app.VersionLine : "已检查卸载注册表、MSI、Store 应用、开始菜单/桌面快捷方式、运行进程与常用绿色版目录，仍未发现；如果是放在冷门目录的绿色版，可手动定位 exe。"
+            Foreground = new SolidColorBrush(app.IsInstalled ? Color.FromRgb(14, 143, 99) : Color.FromRgb(47, 107, 255)),
+            ToolTip = app.IsInstalled ? app.VersionLine : "本机暂未安装这款工具。已检查卸载注册表、MSI、Store 应用、快捷方式、运行进程与常用绿色版目录；如果是放在冷门目录的绿色版，也可手动定位 exe。"
         };
         Grid.SetColumn(state, 2);
         head.Children.Add(state);
@@ -5252,6 +5261,77 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         }
 
         var actions = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
+        if (!app.IsInstalled && app.WingetId.Length > 0)
+        {
+            var btnInstall = new Button
+            {
+                Content = app.HasRisk ? "⚠ 一键安装" : "一键安装",
+                Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 6, 6),
+                ToolTip = "通过 winget 官方源安装：" + app.WingetCommand,
+            };
+            btnInstall.SetResourceReference(Button.StyleProperty, "SmallPrimaryButton");
+            btnInstall.Click += async (_, _) =>
+            {
+                string cmd = app.WingetCommand;
+                if (app.HasRisk)
+                {
+                    if (!Dialogs.AppDialog.Confirm(this, "先看清风险再安装",
+                        $"「{app.Name}」被标记为{(app.RiskLevel == "高" ? "高风险" : "需要注意")}：{app.RiskNote}。\n\n发布者：{app.Publisher} · 许可：{app.License}\n\n将通过 winget 官方源执行：\n{cmd}\n\n确定继续安装吗？",
+                        "仍要安装", "取消", DialogTone.Warn)) return;
+                }
+                else
+                {
+                    if (!Dialogs.AppDialog.Confirm(this, $"安装 {app.Name}",
+                        $"即将通过 winget 官方源安装「{app.Name}」。\n\n发布者：{app.Publisher} · 许可：{app.License}\n执行命令：\n{cmd}\n\n安装时可能弹出系统管理员授权窗口，确定现在安装吗？",
+                        "开始安装", "取消", DialogTone.Info)) return;
+                }
+                btnInstall.IsEnabled = false;
+                btnInstall.Content = "安装中…";
+                TxtPicksSummary.Text = $"正在通过 winget 安装 {app.Name}，请勿重复点击…";
+                TxtPicksHint.Text = "安装进行中：首次运行或弹 UAC 授权时需要稍等片刻，完成后会自动重新检测本机状态。";
+                try
+                {
+                    var res = await WingetRunner.RunAsync(
+                        $"install --id {app.WingetId} -e --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity",
+                        600000,
+                        line => Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            if (line.Length > 0)
+                                TxtPicksHint.Text = $"[{app.Name}] " + (line.Length > 110 ? line[..110] + "…" : line);
+                        })));
+                    bool alreadyInstalled = res.ExitCode == unchecked((int)0x8A150014) || res.ExitCode == unchecked((int)0x8A15002B);
+                    if (res.ExitCode == 0 || alreadyInstalled)
+                    {
+                        AppLog.Info($"软件推荐：winget 安装 {app.Name} 成功，ExitCode={res.ExitCode}");
+                        await RefreshPicksPageAsync($"✔ {app.Name} 安装完成，状态已刷新");
+                        Dialogs.AppDialog.Success(this, "安装完成", $"{app.Name} 已安装完成，卡片状态与版本号已刷新。");
+                    }
+                    else
+                    {
+                        string tail = string.Join("\n", (res.StdErr + "\n" + res.StdOut)
+                            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                            .Select(s => s.Trim())
+                            .Where(s => s.Length > 0)
+                            .TakeLast(6));
+                        AppLog.Info($"软件推荐：winget 安装 {app.Name} 返回 ExitCode={res.ExitCode}");
+                        btnInstall.IsEnabled = true;
+                        btnInstall.Content = app.HasRisk ? "⚠ 重试安装" : "重试安装";
+                        TxtPicksSummary.Text = $"{app.Name} 安装未成功（退出码 {res.ExitCode}）";
+                        TxtPicksHint.Text = "你也可以点「复制安装命令」到终端查看完整输出，或去官网下载安装包。";
+                        Dialogs.AppDialog.Warn(this, "安装未完成",
+                            $"winget 返回退出码 {res.ExitCode}。\n\n常见原因：网络下载超时、需要管理员授权被取消、或该包当前要求交互安装。\n\n输出摘要：\n{tail}\n\n可先点「官网」下载安装包，或「复制安装命令」在终端手动执行。");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    btnInstall.IsEnabled = true;
+                    btnInstall.Content = "重试安装";
+                    TxtPicksHint.Text = "安装异常：" + ex.Message;
+                    Dialogs.AppDialog.Error(this, "安装异常", ex.Message);
+                }
+            };
+            actions.Children.Add(btnInstall);
+        }
         var btnSite = new Button { Content = "官网", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 6, 6) };
         btnSite.SetResourceReference(Button.StyleProperty, "SmallGhostButton");
         btnSite.Click += (_, _) => OpenUrl(app.OfficialUrl);
@@ -5272,7 +5352,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         }
         if (!app.IsInstalled || string.IsNullOrEmpty(app.InstalledPath))
         {
-            var btnLocate = new Button { Content = app.IsInstalled ? "补充定位 exe…" : "手动定位 exe…", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 6, 6), ToolTip = "如果软件装在其它位置，可以手动选择它的 exe；迈新会记住并显示真实版本号" };
+            var btnLocate = new Button { Content = app.IsInstalled ? "补充定位 exe…" : "已装其它位置？定位 exe", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 6, 6), ToolTip = "如果这款软件其实已经以绿色版或便携版放在本机其它目录，可以手动选择它的 exe；迈新会记住并显示真实版本号" };
             btnLocate.SetResourceReference(Button.StyleProperty, "SmallGhostButton");
             btnLocate.Click += async (_, _) =>
             {

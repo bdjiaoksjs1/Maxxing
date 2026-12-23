@@ -31,7 +31,8 @@ public sealed class UpdateItem : INotifyPropertyChanged
     public string LocationMethod { get; set; } = "";
     public string AvailableVersion { get; set; } = "";
     public string Source { get; set; } = "winget";
-    public VerifyStatus Status { get; set; }
+    public VerifyStatus Status { get => _status; set { if (Set(ref _status, value)) { On(nameof(BadgeText)); On(nameof(ShowConclusion)); On(nameof(HasFooterNote)); On(nameof(IsVerified)); On(nameof(IsUncertain)); On(nameof(CanSelect)); On(nameof(VersionToLabel)); On(nameof(CanIgnore)); On(nameof(ShowOpenLocation)); } } }
+    private VerifyStatus _status;
     public string StatusReason { get; set; } = "";
     public string DetectedFrom { get; set; } = "";
     public string RegistryVersion { get; set; } = "";
@@ -59,7 +60,7 @@ public sealed class UpdateItem : INotifyPropertyChanged
     public string UpdateState { get => _updateState; set { if (Set(ref _updateState, value)) { On(nameof(IsRunning)); On(nameof(IsIdle)); On(nameof(IsSuccess)); On(nameof(IsFailed)); On(nameof(CanUpdate)); } } }
     private string _updateState = "Idle";
 
-    public string UpdateMessage { get => _updateMessage; set => Set(ref _updateMessage, value); }
+    public string UpdateMessage { get => _updateMessage; set { if (Set(ref _updateMessage, value)) On(nameof(HasFooterNote)); } }
     private string _updateMessage = "";
 
     /// <summary>系统登记的版本号比实际安装版本旧（winget 因此误报可更新），可以把实际版本写回登记项。</summary>
@@ -67,7 +68,7 @@ public sealed class UpdateItem : INotifyPropertyChanged
     private bool _needsRepair;
 
     // ---------- 派生属性 ----------
-    [JsonIgnore] public string BadgeText => Status switch { VerifyStatus.Verified => "已核验", VerifyStatus.Uncertain => "待确认", _ => "已拦截误报" };
+    [JsonIgnore] public string BadgeText => Status switch { VerifyStatus.Verified => "可更新", VerifyStatus.Uncertain => "待确认", _ => "无需更新" };
     [JsonIgnore] public bool IsVerified => Status == VerifyStatus.Verified;
     [JsonIgnore] public bool IsUncertain => Status == VerifyStatus.Uncertain;
     [JsonIgnore] public bool IsIntercepted => Status == VerifyStatus.Intercepted;
@@ -94,11 +95,12 @@ public sealed class UpdateItem : INotifyPropertyChanged
     /// <summary>卡片顶部的一句话说人话结论：只在待确认 / 已拦截时显示，帮助不了解 winget 的用户做决定。</summary>
     [JsonIgnore] public string Conclusion => Status switch
     {
-        VerifyStatus.Uncertain => "一句话结论：拿不准是否真有更新。建议先打开软件，在「关于 / 检查更新」里手动确认；如果软件自己显示已是最新，可以点「忽略此项」。",
-        VerifyStatus.Intercepted => "一句话结论：这是误报，不用更新。winget 读到的是旧的登记版本号，实际安装的版本已经达到（或超过）仓库清单版本。",
+        VerifyStatus.Uncertain => "拿不准是否真有新版本：可先打开软件在「关于 / 检查更新」里确认，若已是最新可点「忽略此项」。",
+        VerifyStatus.Intercepted => "本机版本已达到仓库清单版本，无需更新。",
         _ => "",
     };
     [JsonIgnore] public bool ShowConclusion => Status != VerifyStatus.Verified && Conclusion.Length > 0;
+    [JsonIgnore] public bool HasFooterNote => ShowConclusion || !string.IsNullOrWhiteSpace(UpdateMessage);
     [JsonIgnore] public bool CanIgnore => Status != VerifyStatus.Verified;
     [JsonIgnore] public bool HasLocation => !string.IsNullOrWhiteSpace(InstallDir) || (!string.IsNullOrWhiteSpace(FilePath) && System.IO.File.Exists(FilePath));
     /// <summary>卡片上直接显示的安装位置：优先安装目录，其次主程序所在目录；都没有时给出说明。</summary>

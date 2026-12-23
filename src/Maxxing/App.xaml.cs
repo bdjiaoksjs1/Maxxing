@@ -68,6 +68,12 @@ public partial class App : Application
             Shutdown(0);
             return;
         }
+        if (e.Args.Any(a => a == "--tray-menu-ui-test"))
+        {
+            await RunTrayMenuUiTestAsync(e.Args);
+            Shutdown(0);
+            return;
+        }
         if (e.Args.Any(a => a == "--fix-arp"))
         {
             RunFixArp(e.Args);
@@ -1781,6 +1787,52 @@ public partial class App : Application
             try { File.WriteAllText(outBase + ".error.txt", ex.ToString()); } catch { }
             Console.WriteLine("leftover-ui-test error: " + ex.Message);
         }
+    }
+
+    /// <summary>弹出托盘右键菜单并截两张图（常态 / 悬停态），用来核对圆角、留白与字体效果。</summary>
+    private static async Task RunTrayMenuUiTestAsync(string[] args)
+    {
+        string outBase = args.SkipWhile(a => a != "--out").Skip(1).FirstOrDefault()
+                         ?? Path.Combine(Path.GetTempPath(), "maxxing-tray-menu-ui.png");
+        var tray = new TrayIconService("Maxxing");
+        try
+        {
+            tray.ShowMenuAt(200, 150);
+            await Task.Delay(700);
+            var menu = tray.MenuForTest;
+            if (!menu.IsVisible || menu.ActualWidth <= 0 || menu.ActualHeight <= 0)
+                throw new InvalidOperationException("托盘菜单没有弹出");
+            File.WriteAllText(outBase + ".info.txt", menu.DumpLayout());
+            CaptureMenu(menu, outBase + "-1-normal.png");
+            menu.PreviewHover(4);
+            await Task.Delay(350);
+            CaptureMenu(menu, outBase + "-2-hover.png");
+            Console.WriteLine($"tray-menu-ui-test ok → {outBase}-1-normal.png / -2-hover.png");
+        }
+        catch (Exception ex)
+        {
+            try { File.WriteAllText(outBase + ".error.txt", ex.ToString()); } catch { }
+            Console.WriteLine("tray-menu-ui-test error: " + ex.Message);
+        }
+        finally
+        {
+            tray.Dispose();
+            await Task.Delay(150);
+        }
+    }
+
+    private static void CaptureMenu(TrayMenuWindow menu, string path)
+    {
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(menu);
+        var rect = new System.Drawing.Rectangle(
+            (int)Math.Round(menu.Left * dpi.DpiScaleX),
+            (int)Math.Round(menu.Top * dpi.DpiScaleY),
+            (int)Math.Round(menu.ActualWidth * dpi.DpiScaleX),
+            (int)Math.Round(menu.ActualHeight * dpi.DpiScaleY));
+        using var bmp = new System.Drawing.Bitmap(rect.Width, rect.Height);
+        using (var g = System.Drawing.Graphics.FromImage(bmp))
+            g.CopyFromScreen(rect.X, rect.Y, 0, 0, bmp.Size);
+        bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
     }
 
     private static async Task RunLayoutUiTestAsync(string[] args)

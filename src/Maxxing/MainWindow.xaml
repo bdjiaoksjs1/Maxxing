@@ -90,14 +90,14 @@
             </Setter>
         </Style>
 
-        <!-- ================= 可更新 / 待确认 / 已拦截 通用卡片 ================= -->
+        <!-- ================= 可更新（绿环可直接更新 / 黄环待确认）通用卡片 ================= -->
         <DataTemplate x:Key="UpdateCardTemplate">
             <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12">
                 <StackPanel>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="32"/>
-                            <ColumnDefinition Width="56"/>
+                            <ColumnDefinition Width="60"/>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
@@ -105,8 +105,10 @@
 
                         <CheckBox Grid.Column="0" Style="{StaticResource RoundCheck}" IsChecked="{Binding IsSelected, Mode=TwoWay}" Visibility="{Binding CanSelect, Converter={StaticResource BoolToVis}}" VerticalAlignment="Center" Click="ItemCheck_Click"/>
 
-                        <Border Grid.Column="1" Width="46" Height="46" CornerRadius="{DynamicResource RadiusMd}" Background="{DynamicResource FillHoverBrush}" VerticalAlignment="Center" HorizontalAlignment="Left">
-                            <Image Source="{Binding Icon}" Width="40" Height="40" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <Border x:Name="IconRing" Grid.Column="1" Width="50" Height="50" CornerRadius="15" Background="#FFFFFF" BorderBrush="{DynamicResource SuccessBrush}" BorderThickness="2.5" Padding="3" VerticalAlignment="Center" HorizontalAlignment="Left">
+                            <Border CornerRadius="10" Background="{DynamicResource FillHoverBrush}">
+                                <Image Source="{Binding Icon}" Width="34" Height="34" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            </Border>
                         </Border>
 
                         <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="2,0,14,0">
@@ -119,19 +121,15 @@
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
-                            <TextBlock Text="{Binding MetaLine}" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextQuaternaryBrush}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
-                            <StackPanel Orientation="Horizontal" Margin="0,9,0,0">
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                 <TextBlock Text="当前" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextQuaternaryBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
                                 <Border Background="{DynamicResource NestedBrush}" CornerRadius="{DynamicResource RadiusSm}" Padding="10,4" ToolTip="{Binding InstalledVersionTip}">
                                     <TextBlock Text="{Binding VersionFrom}" FontSize="{DynamicResource FontSizeBody}" FontFamily="Consolas, Microsoft YaHei UI" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                 </Border>
                                 <TextBlock x:Name="ArrowTo" Text="&#xE72A;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeMicro}" Foreground="{DynamicResource TextQuaternaryBrush}" VerticalAlignment="Center" Margin="10,0"/>
                                 <TextBlock x:Name="LabelTo" Text="{Binding VersionToLabel}" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextQuaternaryBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
-                                <Border x:Name="BorderTo" Background="{DynamicResource SuccessSoftBrush}" CornerRadius="{DynamicResource RadiusSm}" Padding="10,4" ToolTip="仓库清单里登记的新版本；待确认/已拦截条目不一定会采用这个版本">
-                                    <TextBlock Text="{Binding VersionTo}" FontSize="{DynamicResource FontSizeBody}" FontFamily="Consolas, Microsoft YaHei UI" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}"/>
-                                </Border>
-                                <Border x:Name="TxtSameVersion" Background="{DynamicResource DangerSoftBrush}" CornerRadius="{DynamicResource RadiusSm}" Padding="10,4" Visibility="Collapsed">
-                                    <TextBlock Text="本机 = 清单 · 已拦截" FontSize="{DynamicResource FontSizeCaption}" FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}"/>
+                                <Border x:Name="BorderTo" Background="{DynamicResource SuccessSoftBrush}" CornerRadius="{DynamicResource RadiusSm}" Padding="10,4" ToolTip="仓库清单里登记的新版本；待确认条目不一定会采用这个版本">
+                                    <TextBlock x:Name="TxtTo" Text="{Binding VersionTo}" FontSize="{DynamicResource FontSizeBody}" FontFamily="Consolas, Microsoft YaHei UI" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}"/>
                                 </Border>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,7,0,0" ToolTip="{Binding LocationTip}">
@@ -141,34 +139,28 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Content="打开位置" Style="{StaticResource SmallGhostButton}" Click="ItemOpenLocation_Click" Visibility="{Binding ShowOpenLocation, Converter={StaticResource BoolToVis}}" ToolTip="打开软件所在文件夹，手动到软件「关于 / 检查更新」里确认"/>
-                            <Button Content="修复" Style="{StaticResource SmallGhostButton}" Click="ItemRepair_Click" Visibility="{Binding ShowRepairButton, Converter={StaticResource BoolToVis}}" ToolTip="把系统卸载登记里过期的版本号改为实际安装版本，winget 就不会再误报可更新"/>
-                            <Button Content="忽略此项" Style="{StaticResource SmallGhostButton}" Click="ItemIgnore_Click" Visibility="{Binding CanIgnore, Converter={StaticResource BoolToVis}}" ToolTip="记录在本机，以后扫描不再提示这个软件（可点「恢复已忽略」找回）"/>
-                            <Button Content="更新" Style="{StaticResource SmallPrimaryButton}" Click="ItemUpdate_Click" Visibility="{Binding IsVerified, Converter={StaticResource BoolToVis}}" IsEnabled="{Binding CanUpdate}"/>
-                            <Button Content="仍然更新" Style="{StaticResource SmallGhostButton}" Click="ItemTryUpdate_Click" Visibility="{Binding IsUncertain, Converter={StaticResource BoolToVis}}" ToolTip="由 winget 尝试升级；可能无效、重装或失败，点击后还会再次确认"/>
-                        </StackPanel>
-                    </Grid>
-
-                    <Grid Margin="88,12,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="{Binding Conclusion}" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="22" Margin="0,0,0,7" Visibility="{Binding ShowConclusion, Converter={StaticResource BoolToVis}}"/>
-                            <TextBlock Text="{Binding StatusReason}" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="22"/>
-                            <TextBlock Text="{Binding UpdateMessage}" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" Foreground="{DynamicResource BrandBrush}" Margin="0,5,0,0" TextWrapping="Wrap"/>
-                        </StackPanel>
-                        <ToggleButton Grid.Column="1" Style="{StaticResource LinkToggle}" IsChecked="{Binding IsExpanded, Mode=TwoWay}" VerticalAlignment="Top" Margin="12,0,0,0">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="查看技术依据"/>
-                                <TextBlock Text="&#xE70D;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeMicro}" Margin="6,3,0,0"/>
+                        <StackPanel Grid.Column="4" VerticalAlignment="Center" Margin="12,0,0,0">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="打开位置" Style="{StaticResource SmallGhostButton}" Click="ItemOpenLocation_Click" Visibility="{Binding ShowOpenLocation, Converter={StaticResource BoolToVis}}" ToolTip="打开软件所在文件夹，手动到软件「关于 / 检查更新」里确认"/>
+                                <Button Content="忽略此项" Style="{StaticResource SmallGhostButton}" Click="ItemIgnore_Click" Visibility="{Binding CanIgnore, Converter={StaticResource BoolToVis}}" ToolTip="记录在本机，以后扫描不再提示这个软件（可在设置里「恢复已忽略」找回）" Margin="6,0,0,0"/>
+                                <Button Content="更新" Style="{StaticResource SmallPrimaryButton}" Click="ItemUpdate_Click" Visibility="{Binding IsVerified, Converter={StaticResource BoolToVis}}" IsEnabled="{Binding CanUpdate}" Margin="6,0,0,0"/>
+                                <Button Content="仍然更新" Style="{StaticResource SmallGhostButton}" Click="ItemTryUpdate_Click" Visibility="{Binding IsUncertain, Converter={StaticResource BoolToVis}}" ToolTip="由 winget 尝试升级；可能无效、重装或失败，点击后还会再次确认" Margin="6,0,0,0"/>
                             </StackPanel>
-                        </ToggleButton>
+                            <ToggleButton Style="{StaticResource LinkToggle}" IsChecked="{Binding IsExpanded, Mode=TwoWay}" HorizontalAlignment="Right" Margin="0,7,2,0" Padding="4,2">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="查看技术依据" FontSize="{DynamicResource FontSizeCaption}"/>
+                                    <TextBlock Text="&#xE70D;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeMicro}" Margin="5,2,0,0"/>
+                                </StackPanel>
+                            </ToggleButton>
+                        </StackPanel>
                     </Grid>
 
-                    <Border Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}" Background="{DynamicResource NestedBrush}" CornerRadius="{DynamicResource RadiusMd}" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" Padding="16,12" Margin="88,10,0,0">
+                    <StackPanel Margin="92,10,0,0" Visibility="{Binding HasFooterNote, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="{Binding Conclusion}" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" LineHeight="21" Visibility="{Binding ShowConclusion, Converter={StaticResource BoolToVis}}"/>
+                        <TextBlock Text="{Binding UpdateMessage}" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" Foreground="{DynamicResource BrandBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+
+                    <Border Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}" Background="{DynamicResource NestedBrush}" CornerRadius="{DynamicResource RadiusMd}" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" Padding="16,12" Margin="92,10,0,0">
                         <ItemsControl ItemsSource="{Binding Evidence}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -187,24 +179,14 @@
                 </StackPanel>
             </Border>
             <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding IsVerified}" Value="False">
-                    <Setter TargetName="ArrowTo" Property="Visibility" Value="Collapsed"/>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding IsSameVersion}" Value="True">
-                    <Setter TargetName="TxtSameVersion" Property="Visibility" Value="Visible"/>
-                    <Setter TargetName="BorderTo" Property="Visibility" Value="Collapsed"/>
-                </DataTrigger>
                 <DataTrigger Binding="{Binding Status}" Value="{x:Static models:VerifyStatus.Uncertain}">
+                    <Setter TargetName="IconRing" Property="BorderBrush" Value="#E5A00D"/>
                     <Setter TargetName="Badge" Property="Background" Value="{DynamicResource WarningSoftBrush}"/>
                     <Setter TargetName="BadgeIcon" Property="Text" Value="&#xE7BA;"/>
                     <Setter TargetName="BadgeIcon" Property="Foreground" Value="{DynamicResource WarningBrush}"/>
                     <Setter TargetName="BadgeText" Property="Foreground" Value="{DynamicResource WarningBrush}"/>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding Status}" Value="{x:Static models:VerifyStatus.Intercepted}">
-                    <Setter TargetName="Badge" Property="Background" Value="{DynamicResource DangerSoftBrush}"/>
-                    <Setter TargetName="BadgeIcon" Property="Text" Value="&#xE733;"/>
-                    <Setter TargetName="BadgeIcon" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
-                    <Setter TargetName="BadgeText" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                    <Setter TargetName="BorderTo" Property="Background" Value="{DynamicResource WarningSoftBrush}"/>
+                    <Setter TargetName="TxtTo" Property="Foreground" Value="{DynamicResource WarningBrush}"/>
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
@@ -323,32 +305,43 @@
             <Border Background="{DynamicResource GlassStrongBrush}" CornerRadius="{DynamicResource RadiusLg}" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" Padding="16,12" Margin="0,0,0,9">
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="48"/>
+                        <ColumnDefinition Width="54"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <Border Width="38" Height="38" CornerRadius="{DynamicResource RadiusMd}" Background="{DynamicResource FillHoverBrush}" HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <Image Source="{Binding Icon}" Width="32" Height="32" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <Border x:Name="PrevIconRing" Width="44" Height="44" CornerRadius="13" Background="#FFFFFF" BorderBrush="{DynamicResource SuccessBrush}" BorderThickness="2.2" Padding="2.5" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <Border CornerRadius="9" Background="{DynamicResource FillHoverBrush}">
+                            <Image Source="{Binding Icon}" Width="30" Height="30" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        </Border>
                     </Border>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="2,0,12,0">
                         <TextBlock Text="{Binding Name}" FontSize="{DynamicResource FontSizeSubtitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Text="{Binding MetaLine}" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextQuaternaryBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding LocationLine}" FontSize="{DynamicResource FontSizeCaption}" FontFamily="Consolas, Microsoft YaHei UI" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" MaxWidth="440" ToolTip="{Binding LocationTip}"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
                         <Border Background="{DynamicResource NestedBrush}" CornerRadius="{DynamicResource RadiusSm}" Padding="9,4" ToolTip="{Binding InstalledVersionTip}">
                             <TextBlock Text="{Binding VersionFrom}" FontSize="{DynamicResource FontSizeCaption}" FontFamily="Consolas, Microsoft YaHei UI" Foreground="{DynamicResource TextSecondaryBrush}"/>
                         </Border>
                         <TextBlock Text="&#xE72A;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeMicro}" Foreground="{DynamicResource TextQuaternaryBrush}" VerticalAlignment="Center" Margin="8,0"/>
-                        <Border Background="{DynamicResource SuccessSoftBrush}" CornerRadius="{DynamicResource RadiusSm}" Padding="9,4">
-                            <TextBlock Text="{Binding VersionTo}" FontSize="{DynamicResource FontSizeCaption}" FontFamily="Consolas, Microsoft YaHei UI" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}"/>
+                        <Border x:Name="PrevBorderTo" Background="{DynamicResource SuccessSoftBrush}" CornerRadius="{DynamicResource RadiusSm}" Padding="9,4">
+                            <TextBlock x:Name="PrevTxtTo" Text="{Binding VersionTo}" FontSize="{DynamicResource FontSizeCaption}" FontFamily="Consolas, Microsoft YaHei UI" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}"/>
                         </Border>
                     </StackPanel>
-                    <Border Grid.Column="3" Background="{DynamicResource SuccessSoftBrush}" CornerRadius="{DynamicResource RadiusMd}" Padding="10,4" VerticalAlignment="Center">
-                        <TextBlock Text="已核验" FontSize="{DynamicResource FontSizeCaption}" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}"/>
+                    <Border x:Name="PrevBadge" Grid.Column="3" Background="{DynamicResource SuccessSoftBrush}" CornerRadius="{DynamicResource RadiusMd}" Padding="10,4" VerticalAlignment="Center" MinWidth="68">
+                        <TextBlock x:Name="PrevBadgeText" Text="{Binding BadgeText}" FontSize="{DynamicResource FontSizeCaption}" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}" HorizontalAlignment="Center"/>
                     </Border>
                 </Grid>
             </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Status}" Value="{x:Static models:VerifyStatus.Uncertain}">
+                    <Setter TargetName="PrevIconRing" Property="BorderBrush" Value="#E5A00D"/>
+                    <Setter TargetName="PrevBadge" Property="Background" Value="{DynamicResource WarningSoftBrush}"/>
+                    <Setter TargetName="PrevBadgeText" Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+                    <Setter TargetName="PrevBorderTo" Property="Background" Value="{DynamicResource WarningSoftBrush}"/>
+                    <Setter TargetName="PrevTxtTo" Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
 
         <!-- ================= 更新记录行 ================= -->
@@ -668,7 +661,7 @@
                             </RadioButton>
 
                             <TextBlock x:Name="NavGroupUpdate" Style="{StaticResource NavGroupLabel}" Text="更新"/>
-                            <RadioButton x:Name="NavVerified" Style="{StaticResource NavRadio}" Tag="&#xE896;" Checked="Nav_Checked" ToolTip="可更新（Ctrl+2）">
+                            <RadioButton x:Name="NavVerified" Style="{StaticResource NavRadio}" Tag="&#xE896;" Checked="Nav_Checked" ToolTip="可更新（Ctrl+2）· 绿环可直接更新，黄环待确认">
                                 <Grid>
                                     <TextBlock Text="可更新"/>
                                     <Border HorizontalAlignment="Right" Background="{DynamicResource SuccessSoftBrush}" CornerRadius="{DynamicResource RadiusMd}" Padding="8,1" VerticalAlignment="Center">
@@ -676,28 +669,12 @@
                                     </Border>
                                 </Grid>
                             </RadioButton>
-                            <RadioButton x:Name="NavUncertain" Style="{StaticResource NavRadio}" Tag="&#xE7BA;" Checked="Nav_Checked" ToolTip="待确认（Ctrl+3）">
-                                <Grid>
-                                    <TextBlock Text="待确认"/>
-                                    <Border HorizontalAlignment="Right" Background="{DynamicResource WarningSoftBrush}" CornerRadius="{DynamicResource RadiusMd}" Padding="8,1" VerticalAlignment="Center">
-                                        <TextBlock x:Name="NavUncertainCount" Text="0" FontSize="{DynamicResource FontSizeCaption}" FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}"/>
-                                    </Border>
-                                </Grid>
-                            </RadioButton>
-                            <RadioButton x:Name="NavIntercepted" Style="{StaticResource NavRadio}" Tag="&#xE733;" Checked="Nav_Checked" ToolTip="已拦截误报（Ctrl+4）">
-                                <Grid>
-                                    <TextBlock Text="已拦截误报"/>
-                                    <Border HorizontalAlignment="Right" Background="{DynamicResource DangerSoftBrush}" CornerRadius="{DynamicResource RadiusMd}" Padding="8,1" VerticalAlignment="Center">
-                                        <TextBlock x:Name="NavInterceptedCount" Text="0" FontSize="{DynamicResource FontSizeCaption}" FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}"/>
-                                    </Border>
-                                </Grid>
-                            </RadioButton>
-                            <RadioButton x:Name="NavHistory" Style="{StaticResource NavRadio}" Tag="&#xE81C;" Checked="Nav_Checked" ToolTip="更新记录（Ctrl+5）">
+                            <RadioButton x:Name="NavHistory" Style="{StaticResource NavRadio}" Tag="&#xE81C;" Checked="Nav_Checked" ToolTip="更新记录（Ctrl+3）">
                                 <TextBlock Text="更新记录"/>
                             </RadioButton>
 
                             <TextBlock x:Name="NavGroupLocal" Style="{StaticResource NavGroupLabel}" Text="本机软件"/>
-                            <RadioButton x:Name="NavGreen" Style="{StaticResource NavRadio}" Tag="&#xE7B8;" Checked="Nav_Checked" ToolTip="绿色版（Ctrl+6）">
+                            <RadioButton x:Name="NavGreen" Style="{StaticResource NavRadio}" Tag="&#xE7B8;" Checked="Nav_Checked" ToolTip="绿色版（Ctrl+4）">
                                 <Grid>
                                     <TextBlock Text="绿色版"/>
                                     <Border HorizontalAlignment="Right" Background="{DynamicResource InfoSoftBrush}" CornerRadius="{DynamicResource RadiusMd}" Padding="8,1" VerticalAlignment="Center">
@@ -705,10 +682,10 @@
                                     </Border>
                                 </Grid>
                             </RadioButton>
-                            <RadioButton x:Name="NavPicks" Style="{StaticResource NavRadio}" Tag="&#xE734;" Checked="Nav_Checked" ToolTip="软件推荐（Ctrl+7）">
+                            <RadioButton x:Name="NavPicks" Style="{StaticResource NavRadio}" Tag="&#xE734;" Checked="Nav_Checked" ToolTip="软件推荐（Ctrl+5）">
                                 <TextBlock Text="软件推荐"/>
                             </RadioButton>
-                            <RadioButton x:Name="NavBattery" Style="{StaticResource NavRadio}" Tag="&#xE83F;" Checked="Nav_Checked" ToolTip="外设电量（Ctrl+8）">
+                            <RadioButton x:Name="NavBattery" Style="{StaticResource NavRadio}" Tag="&#xE83F;" Checked="Nav_Checked" ToolTip="外设电量（Ctrl+6）">
                                 <Grid>
                                     <TextBlock Text="外设电量"/>
                                     <Border HorizontalAlignment="Right" Background="{DynamicResource BrandSoftBrush}" CornerRadius="{DynamicResource RadiusMd}" Padding="8,1" VerticalAlignment="Center">
@@ -728,7 +705,7 @@
                             </RadioButton>
 
                             <TextBlock x:Name="NavGroupTools" Style="{StaticResource NavGroupLabel}" Text="桌面与工具"/>
-                            <RadioButton x:Name="NavRelease" Style="{StaticResource NavRadio}" Tag="&#xE72E;" Checked="Nav_Checked" ToolTip="解除占用（Ctrl+9）">
+                            <RadioButton x:Name="NavRelease" Style="{StaticResource NavRadio}" Tag="&#xE72E;" Checked="Nav_Checked" ToolTip="解除占用（Ctrl+7）">
                                 <TextBlock Text="解除占用"/>
                             </RadioButton>
                             <RadioButton x:Name="NavLayout" Style="{StaticResource NavRadio}" Tag="&#xE8FD;" Checked="Nav_Checked">
@@ -744,7 +721,7 @@
                     </ScrollViewer>
 
                     <!-- 固定底部导航：不随中间列表滚动，窗口再矮也能点到设置/关于 -->
-                    <Border Grid.Row="3" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="0,1,0,0" Padding="0,4,0,2" Margin="0,0,0,0">
+                    <Border Grid.Row="3" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="0,1,0,0" Padding="0,4,0,4" Margin="0,0,0,0">
                         <StackPanel>
                             <RadioButton x:Name="NavSettings" Style="{StaticResource NavRadio}" Tag="&#xE713;" Checked="Nav_Checked" ToolTip="设置（Ctrl+0）">
                                 <TextBlock Text="设置"/>
@@ -752,21 +729,36 @@
                             <RadioButton x:Name="NavAbout" Style="{StaticResource NavRadio}" Tag="&#xE946;" Checked="Nav_Checked">
                                 <TextBlock Text="关于"/>
                             </RadioButton>
-                            <!-- 仅开发版可见：一键清空开发版本机数据并重启（正常版永远隐藏） -->
-                            <Button x:Name="BtnDevResetSidebar" Visibility="Collapsed" Click="DevResetAll_Click" Style="{StaticResource GhostButton}"
-                                    Background="#F2FFF1F2" Foreground="{DynamicResource DangerBrush}" BorderBrush="#F2FFD5D8" Padding="12,8" FontSize="{DynamicResource FontSizeBody}"
-                                    Margin="10,5,10,3" HorizontalAlignment="Stretch" ToolTip="清空开发版本机全部数据并重启，回到首次打开的样子（不影响正常版）">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="&#xE777;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeBody}" VerticalAlignment="Center"/>
-                                    <TextBlock Text="重置开发版数据" Margin="7,0,0,0" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </Button>
                         </StackPanel>
                     </Border>
 
-                    <Border x:Name="SidebarInfoBorder" Grid.Row="4" Background="{DynamicResource GlassSoftBrush}" CornerRadius="{DynamicResource RadiusMd}" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" Padding="12,8" Margin="14,2,14,10">
-                        <TextBlock x:Name="TxtSidebarInfo" Text="准备扫描…" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextTertiaryBrush}" TextWrapping="Wrap" LineHeight="19"/>
-                    </Border>
+                    <!-- 仅开发版可见：放在侧栏最底部，尺寸加大，保持粉色系（覆盖 GhostButton 悬停变蓝的默认样式） -->
+                    <Button x:Name="BtnDevResetSidebar" Grid.Row="4" Visibility="Collapsed" Click="DevResetAll_Click"
+                            Margin="14,8,14,14" MinHeight="50" Padding="16,12" HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Center"
+                            ToolTip="清空开发版本机全部数据并重启，回到首次打开的样子（不影响正常版）">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                <Setter Property="Background" Value="#FFF2F4"/>
+                                <Setter Property="Foreground" Value="#D63649"/>
+                                <Setter Property="BorderBrush" Value="#FFD3DA"/>
+                                <Setter Property="BorderThickness" Value="1"/>
+                                <Setter Property="FontSize" Value="{DynamicResource FontSizeSubtitle}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Style.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter Property="Background" Value="#FFE3E8"/>
+                                        <Setter Property="Foreground" Value="#C42538"/>
+                                        <Setter Property="BorderBrush" Value="#FFB8C4"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE777;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="16" VerticalAlignment="Center"/>
+                            <TextBlock Text="重置开发版数据" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                 </Grid>
             </Border>
 
@@ -844,7 +836,7 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel>
-                                            <TextBlock x:Name="TxtHeroTitle" Text="已核验可更新" Foreground="#DCE5FF" FontSize="{DynamicResource FontSizeSubtitle}" FontWeight="SemiBold"/>
+                                            <TextBlock x:Name="TxtHeroTitle" Text="可直接更新" Foreground="#DCE5FF" FontSize="{DynamicResource FontSizeSubtitle}" FontWeight="SemiBold"/>
                                             <Grid HorizontalAlignment="Left" Margin="0,2,0,4">
                                                 <Ellipse x:Name="HeroPulseRing" Width="74" Height="74" Stroke="#A6FFFFFF" StrokeThickness="2" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-12,0,0,0" Opacity="0" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5">
                                                     <Ellipse.RenderTransform><ScaleTransform x:Name="HeroPulseScale" ScaleX="0.72" ScaleY="0.72"/></Ellipse.RenderTransform>
@@ -854,7 +846,7 @@
                                                     <TextBlock Text="项" Foreground="#DCE5FF" FontSize="{DynamicResource FontSizeTitle}" VerticalAlignment="Bottom" Margin="10,0,0,16"/>
                                                 </StackPanel>
                                             </Grid>
-                                            <TextBlock x:Name="TxtHeroSub" Text="扫描完成后，这里列出确认有更新的软件。" Foreground="#E8EDFF" FontSize="{DynamicResource FontSizeSubtitle}"/>
+                                            <TextBlock x:Name="TxtHeroSub" Text="扫描完成后，绿环软件可一键更新，黄环软件需手动确认。" Foreground="#E8EDFF" FontSize="{DynamicResource FontSizeSubtitle}"/>
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
                                             <Button x:Name="BtnHeroUpdate" Style="{StaticResource WhiteButton}" Click="HeroUpdateAll_Click" Padding="26,14" FontSize="{DynamicResource FontSizeSubtitle}">
@@ -863,126 +855,73 @@
                                                     <TextBlock Text="一键更新全部" Margin="9,0,0,0" FontWeight="SemiBold"/>
                                                 </StackPanel>
                                             </Button>
-                                            <TextBlock x:Name="TxtHeroHint" Text="逐项执行并写入记录" Foreground="#DCE5FF" FontSize="{DynamicResource FontSizeCaption}" HorizontalAlignment="Center" Margin="0,10,0,0"/>
+                                            <TextBlock x:Name="TxtHeroHint" Text="仅更新绿环可直接更新的软件" Foreground="#DCE5FF" FontSize="{DynamicResource FontSizeCaption}" HorizontalAlignment="Center" Margin="0,10,0,0"/>
                                         </StackPanel>
                                     </Grid>
                                 </Border>
 
-                                <!-- 统计卡 -->
+                                <!-- 统计卡（3 张等宽卡片，点击可直达对应页面） -->
                                 <Grid Margin="0,0,0,24">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="14"/>
+                                        <ColumnDefinition Width="16"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="14"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="14"/>
+                                        <ColumnDefinition Width="16"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
 
-                                    <Border Grid.Column="0" Style="{StaticResource StatCard}">
+                                    <Border Grid.Column="0" Style="{StaticResource StatCard}" Cursor="Hand" Tag="Verified" MouseLeftButtonUp="OverviewStatCard_Click" ToolTip="点击查看全部可直接更新（绿环）的软件">
                                         <StackPanel>
-                                            <Border Width="40" Height="40" CornerRadius="{DynamicResource RadiusMd}" Background="{DynamicResource SuccessSoftBrush}" HorizontalAlignment="Left">
-                                                <TextBlock Text="&#xE930;" FontFamily="{DynamicResource FontFamilyIcon}" Foreground="{DynamicResource SuccessBrush}" FontSize="{DynamicResource FontSizeTitle}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                            </Border>
-                                            <TextBlock x:Name="TxtStatVerified" Text="—" FontSize="{DynamicResource FontSizeDisplay}" FontWeight="Bold" Margin="0,12,0,0"/>
-                                            <TextBlock Text="已核验可更新" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,3,0,0"/>
+                                            <Grid>
+                                                <Border Width="44" Height="44" CornerRadius="13" Background="{DynamicResource SuccessSoftBrush}" HorizontalAlignment="Left">
+                                                    <TextBlock Text="&#xE896;" FontFamily="{DynamicResource FontFamilyIcon}" Foreground="{DynamicResource SuccessBrush}" FontSize="{DynamicResource FontSizeTitle}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <Border Width="16" Height="16" CornerRadius="8" BorderBrush="{DynamicResource SuccessBrush}" BorderThickness="3" Background="#FFFFFF" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,2,0" ToolTip="绿环标识"/>
+                                            </Grid>
+                                            <TextBlock x:Name="TxtStatVerified" Text="—" FontSize="{DynamicResource FontSizeDisplay}" FontWeight="Bold" Foreground="{DynamicResource SuccessBrush}" Margin="0,12,0,0"/>
+                                            <TextBlock Text="可直接更新（绿环）" FontSize="{DynamicResource FontSizeSubtitle}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
+                                            <TextBlock Text="版本明确，可勾选或一键更新 · 点击前往" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </Border>
-                                    <Border Grid.Column="2" Style="{StaticResource StatCard}">
+                                    <Border Grid.Column="2" Style="{StaticResource StatCard}" Cursor="Hand" Tag="Uncertain" MouseLeftButtonUp="OverviewStatCard_Click" ToolTip="待确认已合入可更新列表，点击查看黄环软件">
                                         <StackPanel>
-                                            <Border Width="40" Height="40" CornerRadius="{DynamicResource RadiusMd}" Background="{DynamicResource WarningSoftBrush}" HorizontalAlignment="Left">
-                                                <TextBlock Text="&#xE7BA;" FontFamily="{DynamicResource FontFamilyIcon}" Foreground="{DynamicResource WarningBrush}" FontSize="{DynamicResource FontSizeTitle}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                            </Border>
-                                            <TextBlock x:Name="TxtStatUncertain" Text="—" FontSize="{DynamicResource FontSizeDisplay}" FontWeight="Bold" Margin="0,12,0,0"/>
-                                            <TextBlock Text="待确认" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,3,0,0"/>
+                                            <Grid>
+                                                <Border Width="44" Height="44" CornerRadius="13" Background="{DynamicResource WarningSoftBrush}" HorizontalAlignment="Left">
+                                                    <TextBlock Text="&#xE7BA;" FontFamily="{DynamicResource FontFamilyIcon}" Foreground="{DynamicResource WarningBrush}" FontSize="{DynamicResource FontSizeTitle}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <Border Width="16" Height="16" CornerRadius="8" BorderBrush="#E5A00D" BorderThickness="3" Background="#FFFFFF" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,2,0" ToolTip="黄环标识"/>
+                                            </Grid>
+                                            <TextBlock x:Name="TxtStatUncertain" Text="—" FontSize="{DynamicResource FontSizeDisplay}" FontWeight="Bold" Foreground="{DynamicResource WarningBrush}" Margin="0,12,0,0"/>
+                                            <TextBlock Text="待确认（黄环）" FontSize="{DynamicResource FontSizeSubtitle}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
+                                            <TextBlock Text="已合入可更新页，外圈黄环标出 · 点击前往" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </Border>
-                                    <Border Grid.Column="4" Style="{StaticResource StatCard}">
+                                    <Border Grid.Column="4" Style="{StaticResource StatCard}" Cursor="Hand" Tag="Green" MouseLeftButtonUp="OverviewStatCard_Click" ToolTip="点击查看绿色版（便携版）软件列表">
                                         <StackPanel>
-                                            <Border Width="40" Height="40" CornerRadius="{DynamicResource RadiusMd}" Background="{DynamicResource DangerSoftBrush}" HorizontalAlignment="Left">
-                                                <TextBlock Text="&#xE733;" FontFamily="{DynamicResource FontFamilyIcon}" Foreground="{DynamicResource DangerBrush}" FontSize="{DynamicResource FontSizeTitle}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                            </Border>
-                                            <TextBlock x:Name="TxtStatIntercepted" Text="—" FontSize="{DynamicResource FontSizeDisplay}" FontWeight="Bold" Margin="0,12,0,0"/>
-                                            <TextBlock Text="已拦截误报" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,3,0,0"/>
-                                        </StackPanel>
-                                    </Border>
-                                    <Border Grid.Column="6" Style="{StaticResource StatCard}">
-                                        <StackPanel>
-                                            <Border Width="40" Height="40" CornerRadius="{DynamicResource RadiusMd}" Background="{DynamicResource InfoSoftBrush}" HorizontalAlignment="Left">
+                                            <Border Width="44" Height="44" CornerRadius="13" Background="{DynamicResource InfoSoftBrush}" HorizontalAlignment="Left">
                                                 <TextBlock Text="&#xE7B8;" FontFamily="{DynamicResource FontFamilyIcon}" Foreground="{DynamicResource InfoBrush}" FontSize="{DynamicResource FontSizeTitle}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             </Border>
-                                            <TextBlock x:Name="TxtStatPortable" Text="—" FontSize="{DynamicResource FontSizeDisplay}" FontWeight="Bold" Margin="0,12,0,0"/>
-                                            <TextBlock Text="绿色版软件" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,3,0,0"/>
+                                            <TextBlock x:Name="TxtStatPortable" Text="—" FontSize="{DynamicResource FontSizeDisplay}" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,12,0,0"/>
+                                            <TextBlock Text="绿色版软件" FontSize="{DynamicResource FontSizeSubtitle}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
+                                            <TextBlock Text="免安装便携软件，跳过自动更新 · 点击前往" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </Border>
                                 </Grid>
 
                                 <Grid Margin="2,0,0,12">
-                                    <TextBlock Text="核验方式" FontSize="{DynamicResource FontSizeTitle}" FontWeight="SemiBold"/>
-                                    <Button x:Name="BtnVerifyAuto" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource GhostButton}" Padding="10,4" FontSize="{DynamicResource FontSizeCaption}" Click="BtnVerifyAuto_Click" ToolTip="每 3 秒自动切换一步，点任意步骤会暂停">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="&#xE768;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeMicro}" VerticalAlignment="Center"/>
-                                            <TextBlock x:Name="TxtVerifyAutoLabel" Text="自动演示" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="可更新预览" FontSize="{DynamicResource FontSizeTitle}" FontWeight="SemiBold"/>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,0,0">
+                                            <Border Width="14" Height="14" CornerRadius="7" BorderBrush="{DynamicResource SuccessBrush}" BorderThickness="2.5" Background="#FFFFFF" VerticalAlignment="Center"/>
+                                            <TextBlock Text="可直接更新" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center" Margin="6,0,12,0"/>
+                                            <Border Width="14" Height="14" CornerRadius="7" BorderBrush="#E5A00D" BorderThickness="2.5" Background="#FFFFFF" VerticalAlignment="Center"/>
+                                            <TextBlock Text="待确认" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center" Margin="6,0,0,0"/>
                                         </StackPanel>
-                                    </Button>
-                                </Grid>
-                                <Grid Margin="0,0,0,12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="12"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="12"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <RadioButton x:Name="VerifyStepRead" Grid.Column="0" Style="{StaticResource FlowStepRadio}" Tag="1" GroupName="VerifyFlow" IsChecked="True" Checked="VerifyStep_Checked" Click="VerifyStep_Click">
-                                        <StackPanel>
-                                            <TextBlock Text="读清单" FontSize="{DynamicResource FontSizeSubtitle}" FontWeight="SemiBold"/>
-                                            <TextBlock Text="两份清单取并集" FontSize="{DynamicResource FontSizeMicro}" Foreground="{DynamicResource TextQuaternaryBrush}" Margin="0,3,0,0"/>
-                                        </StackPanel>
-                                    </RadioButton>
-                                    <RadioButton x:Name="VerifyStepLocal" Grid.Column="2" Style="{StaticResource FlowStepRadio}" Tag="2" GroupName="VerifyFlow" Checked="VerifyStep_Checked" Click="VerifyStep_Click">
-                                        <StackPanel>
-                                            <TextBlock Text="查本机版本" FontSize="{DynamicResource FontSizeSubtitle}" FontWeight="SemiBold"/>
-                                            <TextBlock Text="以实际安装为准" FontSize="{DynamicResource FontSizeMicro}" Foreground="{DynamicResource TextQuaternaryBrush}" Margin="0,3,0,0"/>
-                                        </StackPanel>
-                                    </RadioButton>
-                                    <RadioButton x:Name="VerifyStepRepo" Grid.Column="4" Style="{StaticResource FlowStepRadio}" Tag="3" GroupName="VerifyFlow" Checked="VerifyStep_Checked" Click="VerifyStep_Click">
-                                        <StackPanel>
-                                            <TextBlock Text="回查仓库" FontSize="{DynamicResource FontSizeSubtitle}" FontWeight="SemiBold"/>
-                                            <TextBlock Text="拦截误报 · 跳过绿色版" FontSize="{DynamicResource FontSizeMicro}" Foreground="{DynamicResource TextQuaternaryBrush}" Margin="0,3,0,0"/>
-                                        </StackPanel>
-                                    </RadioButton>
-                                </Grid>
-                                <Border x:Name="VerifyDetailCard" Background="{DynamicResource GlassStrongBrush}" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" CornerRadius="{DynamicResource RadiusLg}" Padding="18,15" Margin="0,0,0,26">
-                                    <Border.RenderTransform><TranslateTransform x:Name="VerifyDetailShift" Y="0"/></Border.RenderTransform>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <Border x:Name="VerifyDetailIconHost" Width="42" Height="42" CornerRadius="{DynamicResource RadiusMd}" Background="{DynamicResource BrandSoftBrush}" VerticalAlignment="Top" RenderTransformOrigin="0.5,0.5">
-                                            <Border.RenderTransform><ScaleTransform x:Name="VerifyDetailIconScale" ScaleX="1" ScaleY="1"/></Border.RenderTransform>
-                                            <TextBlock x:Name="VerifyDetailIcon" Text="&#xE8A5;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeTitle}" Foreground="{DynamicResource BrandBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                        </Border>
-                                        <StackPanel Grid.Column="1" Margin="14,0,12,0">
-                                            <TextBlock x:Name="TxtVerifyStepTitle" Text="第一步 · 先读两份清单，取并集" FontSize="{DynamicResource FontSizeSubtitle}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBlock x:Name="TxtVerifyStepDesc" Text="" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="22" Margin="0,5,0,0"/>
-                                            <Border x:Name="VerifyExampleChip" Background="{DynamicResource BrandSoftBrush}" BorderBrush="{DynamicResource BrandBrush}" BorderThickness="1" CornerRadius="{DynamicResource RadiusSm}" Padding="9,4" HorizontalAlignment="Left" Margin="0,9,0,0">
-                                                <TextBlock x:Name="TxtVerifyStepExample" Text="" FontFamily="Consolas, Microsoft YaHei UI" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                            </Border>
-                                        </StackPanel>
-                                        <TextBlock x:Name="TxtVerifyStepIndex" Grid.Column="2" Text="01 / 03" FontSize="{DynamicResource FontSizeCaption}" FontWeight="SemiBold" Foreground="{DynamicResource TextQuaternaryBrush}" VerticalAlignment="Top" Margin="8,2,0,0"/>
-                                    </Grid>
-                                </Border>
-
-                                <Grid Margin="2,0,0,12">
-                                    <TextBlock Text="可更新预览" FontSize="{DynamicResource FontSizeTitle}" FontWeight="SemiBold"/>
+                                    </StackPanel>
                                     <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Right" Click="GoVerified_Click" Content="查看全部 →"/>
                                 </Grid>
                                 <ItemsControl x:Name="ListPreview" ItemTemplate="{StaticResource PreviewRowTemplate}"/>
-                                <TextBlock x:Name="TxtPreviewEmpty" Text="本次扫描没有发现通过核验的可更新软件。" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="2,4,0,0" Visibility="Collapsed"/>
+                                <TextBlock x:Name="TxtPreviewEmpty" Text="本次扫描没有需要更新的软件。" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextTertiaryBrush}" Background="{DynamicResource GlassStrongBrush}" Padding="24,26" TextAlignment="Center" Margin="0,2,0,0" Visibility="Collapsed"/>
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>
@@ -998,11 +937,19 @@
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="可更新" FontSize="{DynamicResource FontSizeDisplay}" FontWeight="Bold"/>
                                 <Border Background="{DynamicResource SuccessSoftBrush}" CornerRadius="{DynamicResource RadiusMd}" Padding="12,5" Margin="14,5,0,0" VerticalAlignment="Center">
-                                    <TextBlock x:Name="TxtChipVerified" Text="0 项已核验" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}"/>
+                                    <TextBlock x:Name="TxtChipVerified" Text="0 项可更新" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}"/>
+                                </Border>
+                                <Border Background="{DynamicResource GlassStrongBrush}" CornerRadius="{DynamicResource RadiusMd}" Padding="12,5" Margin="10,5,0,0" VerticalAlignment="Center" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="13" Height="13" CornerRadius="6.5" BorderBrush="{DynamicResource SuccessBrush}" BorderThickness="2.5" Background="#FFFFFF" VerticalAlignment="Center"/>
+                                        <TextBlock Text="可直接更新" FontSize="{DynamicResource FontSizeCaption}" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center" Margin="6,0,12,0"/>
+                                        <Border Width="13" Height="13" CornerRadius="6.5" BorderBrush="#E5A00D" BorderThickness="2.5" Background="#FFFFFF" VerticalAlignment="Center"/>
+                                        <TextBlock Text="待确认" FontSize="{DynamicResource FontSizeCaption}" FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                    </StackPanel>
                                 </Border>
                                 <TextBlock Style="{StaticResource InfoHint}" FontSize="{DynamicResource FontSizeSubtitle}" Margin="10,6,0,0" VerticalAlignment="Center">
                                     <TextBlock.ToolTip>
-                                        <ToolTip Style="{StaticResource CapsuleToolTip}" Content="每一条都标了版本来源，展开「查看技术依据」可看逐项明细。"/>
+                                        <ToolTip Style="{StaticResource CapsuleToolTip}" Content="「可更新」与「待确认」已合并在这一页：图标外圈绿环代表可直接更新（可勾选批量更新），黄环代表版本号需再确认。点右侧「查看技术依据」可展开逐项明细。"/>
                                     </TextBlock.ToolTip>
                                 </TextBlock>
                                 <Button x:Name="BtnRestoreIgnored" Style="{StaticResource LinkButton}" Content="恢复已忽略 (0)" Click="RestoreIgnored_Click" Margin="12,8,0,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="之前点过「忽略此项」的软件不会再提示；点这里可以全部恢复并重新显示"/>
@@ -1026,7 +973,7 @@
                             <TextBlock x:Name="TxtSelected" Grid.Column="1" Text="已选 0 项" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="18,0,0,0" VerticalAlignment="Center"/>
                             <Grid Grid.Column="2" Width="280" HorizontalAlignment="Right" Margin="0,0,12,0">
                                 <TextBox x:Name="SearchBox" Style="{StaticResource SearchBox}" TextChanged="SearchBox_TextChanged" ToolTip="输入软件名称或 winget ID 筛选（Ctrl+F 聚焦，Esc 清空）"/>
-                                <TextBlock Text="搜索软件名称或 ID" Foreground="{DynamicResource TextQuaternaryBrush}" FontSize="{DynamicResource FontSizeBody}" VerticalAlignment="Center" Margin="15,0,0,0" IsHitTestVisible="False">
+                                <TextBlock Text="搜索软件名称" Foreground="{DynamicResource TextQuaternaryBrush}" FontSize="{DynamicResource FontSizeBody}" VerticalAlignment="Center" Margin="15,0,0,0" IsHitTestVisible="False">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
                                             <Setter Property="Visibility" Value="Collapsed"/>
@@ -1096,94 +1043,9 @@
                         </Grid>
                     </Grid>
 
-                    <!-- ==================== 待确认 ==================== -->
-                    <Grid x:Name="PageUncertain" Visibility="Collapsed">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
-                        <StackPanel Margin="30,6,30,0">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="待确认" FontSize="{DynamicResource FontSizeDisplay}" FontWeight="Bold"/>
-                                <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="{DynamicResource RadiusMd}" Padding="12,5" Margin="14,5,0,0" VerticalAlignment="Center">
-                                    <TextBlock x:Name="TxtChipUncertain" Text="0 项待确认" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}"/>
-                                </Border>
-                            </StackPanel>
-                            <TextBlock Text="版本号无法可靠比较的条目。" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,8,0,0"/>
-                        </StackPanel>
-
-                        <Border Grid.Row="1" Margin="30,16,30,14" Background="#D9FFF4DC" CornerRadius="{DynamicResource RadiusLg}" BorderBrush="#80F0D9A8" BorderThickness="1" Padding="16,12">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="&#xE7BA;" FontFamily="{DynamicResource FontFamilyIcon}" Foreground="{DynamicResource WarningBrush}" FontSize="{DynamicResource FontSizeSubtitle}" VerticalAlignment="Top" Margin="0,3,0,0"/>
-                                <TextBlock Grid.Column="1" Text="这些条目 winget 报告有更新，但版本号无法可靠比较（例如应用商店占位版本号、系统未登记版本号），或者双方版本编号体系可能不一致（本机程序文件的修改日期晚于清单版本发布日期，版本号却更小）。迈新不会把它们算进可更新清单。如确需处理，请展开「核验依据」人工判断，或点「仍然更新」由 winget 尝试升级。" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource WarningDeepBrush}" TextWrapping="Wrap" LineHeight="22" Margin="11,0,0,0"/>
-                            </Grid>
-                        </Border>
-
-                        <Grid Grid.Row="2">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                <ItemsControl x:Name="ListUncertain" Margin="30,0,22,24" ItemTemplate="{StaticResource UpdateCardTemplate}"/>
-                            </ScrollViewer>
-                            <StackPanel x:Name="EmptyUncertain" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,70">
-                                <Border Width="84" Height="84" CornerRadius="42" Background="{DynamicResource SuccessSoftBrush}" HorizontalAlignment="Center">
-                                    <TextBlock x:Name="TxtEmptyUncertainIcon" Text="&#xE73E;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeMetricM}" Foreground="{DynamicResource SuccessBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Border>
-                                <TextBlock x:Name="TxtEmptyUncertainTitle" Text="没有无法判断的条目" FontSize="{DynamicResource FontSizeTitleLarge}" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,16,0,0"/>
-                                <TextBlock x:Name="TxtEmptyUncertainSub" Text="本次扫描里所有条目都能明确判定。" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextTertiaryBrush}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
-                            </StackPanel>
-                        </Grid>
-                    </Grid>
-
-                    <!-- ==================== 已拦截误报 ==================== -->
-                    <Grid x:Name="PageIntercepted" Visibility="Collapsed">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
-                        <StackPanel Margin="30,6,30,0">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="已拦截误报" FontSize="{DynamicResource FontSizeDisplay}" FontWeight="Bold"/>
-                                <Border Background="{DynamicResource DangerSoftBrush}" CornerRadius="{DynamicResource RadiusMd}" Padding="12,5" Margin="14,5,0,0" VerticalAlignment="Center">
-                                    <TextBlock x:Name="TxtChipIntercepted" Text="0 项已拦截" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}"/>
-                                </Border>
-                            </StackPanel>
-                            <TextBlock Text="已确认是误报的条目。" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,8,0,0"/>
-                        </StackPanel>
-
-                        <Border Grid.Row="1" Margin="30,16,30,14" Background="#D9FFECEE" CornerRadius="{DynamicResource RadiusLg}" BorderBrush="#80F2C8CD" BorderThickness="1" Padding="16,12">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="&#xE733;" FontFamily="{DynamicResource FontFamilyIcon}" Foreground="{DynamicResource DangerBrush}" FontSize="{DynamicResource FontSizeSubtitle}" VerticalAlignment="Top" Margin="0,3,0,0"/>
-                                <TextBlock Grid.Column="1" Text="这些条目被判为误报：应用自身版本信息（热更新状态、应用清单、版本目录）或系统登记的实际版本已经达到（或超过）清单版本，看似“有更新”只是因为注册表里的版本号过时了。它们不会出现在可更新清单里。" FontSize="{DynamicResource FontSizeBody}" Foreground="#8A323C" TextWrapping="Wrap" LineHeight="22" Margin="11,0,0,0"/>
-                            </Grid>
-                        </Border>
-
-                        <Grid Grid.Row="2">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                <ItemsControl x:Name="ListIntercepted" Margin="30,0,22,24" ItemTemplate="{StaticResource UpdateCardTemplate}"/>
-                            </ScrollViewer>
-                            <StackPanel x:Name="EmptyIntercepted" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,70">
-                                <Border Width="84" Height="84" CornerRadius="42" Background="{DynamicResource BrandSoftBrush}" HorizontalAlignment="Center">
-                                    <TextBlock x:Name="TxtEmptyInterceptedIcon" Text="&#xE733;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeDisplay}" Foreground="{DynamicResource BrandBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Border>
-                                <TextBlock x:Name="TxtEmptyInterceptedTitle" Text="本次扫描没有发现误报" FontSize="{DynamicResource FontSizeTitleLarge}" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,16,0,0"/>
-                                <TextBlock x:Name="TxtEmptyInterceptedSub" Text="当前没有可更新的软件。" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextTertiaryBrush}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
-                            </StackPanel>
-                        </Grid>
-                    </Grid>
-
                     <!-- ==================== 绿色版 ==================== -->
                     <Grid x:Name="PageGreen" Visibility="Collapsed">
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
@@ -1193,29 +1055,57 @@
                                 <Border Background="{DynamicResource InfoSoftBrush}" CornerRadius="{DynamicResource RadiusMd}" Padding="12,5" Margin="14,5,0,0" VerticalAlignment="Center">
                                     <TextBlock x:Name="TxtChipGreen" Text="0 项绿色版" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" Foreground="{DynamicResource InfoBrush}"/>
                                 </Border>
-                                <Button x:Name="BtnRestorePortables" Style="{StaticResource LinkButton}" Content="恢复已排除 (0)" Click="RestorePortables_Click" Margin="12,8,0,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="之前排除过的目录不会再列为绿色版；点这里可以全部恢复"/>
+                                <Button x:Name="BtnGreenCriteria" VerticalAlignment="Center" Margin="10,5,0,0" Height="28" Padding="11,0"
+                                        Cursor="Help" Focusable="False" Background="Transparent"
+                                        ToolTipService.InitialShowDelay="120" ToolTipService.ShowDuration="60000">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="bd" Background="{DynamicResource InfoSoftBrush}" CornerRadius="14" BorderBrush="#BCE5EB" BorderThickness="1" Padding="11,0" Height="28">
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <TextBlock Text="&#xE946;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource InfoBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                                    <TextBlock Text="判定标准" FontSize="{DynamicResource FontSizeCaption}" FontWeight="SemiBold" Foreground="#175A63" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="bd" Property="Background" Value="#D4F0F4"/>
+                                                    <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource InfoBrush}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                    <Button.ToolTip>
+                                        <ToolTip Placement="Bottom" HorizontalOffset="-200" MaxWidth="540" HasDropShadow="False" Background="#FFFFFF">
+                                            <ToolTip.Template>
+                                                <ControlTemplate TargetType="ToolTip">
+                                                    <Border Background="#FFFFFF" CornerRadius="14" BorderBrush="#D3E6EE" BorderThickness="1" Padding="18,15" MaxWidth="540">
+                                                        <Border.Effect>
+                                                            <DropShadowEffect BlurRadius="22" ShadowDepth="4" Direction="270" Opacity="0.18" Color="#16254A"/>
+                                                        </Border.Effect>
+                                                        <ContentPresenter/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </ToolTip.Template>
+                                            <StackPanel MaxWidth="500">
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
+                                                    <TextBlock Text="&#xE7B8;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource InfoBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                                    <TextBlock Text="绿色版判定标准" FontSize="{DynamicResource FontSizeBody}" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                                <TextBlock TextWrapping="Wrap" LineHeight="22" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextPrimaryBrush}"
+                                                           Text="• 程序在独立目录里运行，且卸载注册表没有指向这个目录（比较前先把目录链接展开成真实路径）&#x0a;• MSI 安装记录里同名同版本的，也算已安装版&#x0a;• 目录和上级目录里没有卸载程序&#x0a;• 不是 .new-{GUID}、.old 这类更新暂存目录&#x0a;• 同名软件已在本机正常安装时，只有完整的一套程序才算绿色版&#x0a;• 顶层只有便携启动器时，会在子目录里找真正的主程序"/>
+                                                <Border Height="1" Background="#EEF3F8" Margin="0,10,0,10"/>
+                                                <TextBlock TextWrapping="Wrap" LineHeight="21" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           Text="绿色版（便携版）只是不交给 winget 自动更新，不代表软件没有新版本——需要升级时请手动到官网 / 项目页下载替换。即使 winget 清单提示可更新也不会自动升级；点卡片上的「判定依据」可以看到逐条核对结果。"/>
+                                            </StackPanel>
+                                        </ToolTip>
+                                    </Button.ToolTip>
+                                </Button>
+                                <Button x:Name="BtnRestorePortables" Style="{StaticResource LinkButton}" Content="恢复已排除 (0)" Click="RestorePortables_Click" Margin="12,5,0,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="之前排除过的目录不会再列为绿色版；点这里可以全部恢复"/>
                             </StackPanel>
                             <TextBlock Text="没有安装记录的便携软件（已跳过 winget 自动更新；需要升级时请手动到官网 / 项目页下载替换）。" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,8,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
 
-                        <Grid Grid.Row="1" Margin="30,18,30,14">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Border Background="#CCE3F8FA" CornerRadius="{DynamicResource RadiusLg}" BorderBrush="#80A9DDE5" BorderThickness="1" Padding="16,12">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="&#xE7B8;" FontFamily="{DynamicResource FontFamilyIcon}" Foreground="{DynamicResource InfoBrush}" FontSize="{DynamicResource FontSizeSubtitle}" VerticalAlignment="Top" Margin="0,3,0,0"/>
-                                    <TextBlock Grid.Column="1" Text="判定标准：程序在独立目录里运行；卸载注册表没有指向这个目录（比较前先把目录链接展开成真实路径），MSI 安装记录里同名同版本的也算已安装；目录和上级目录里没有卸载程序；不是 .new-{GUID}、.old 这类更新暂存目录；同名软件已在本机正常安装时，只有完整的一套程序才算绿色版；顶层只有便携启动器时，会在子目录里找真正的主程序。绿色版（便携版）只是不交给 winget 自动更新，不代表软件没有新版本——需要升级时请手动到官网 / 项目页下载替换。即使 winget 误报也会被跳过；点「判定依据」可以看到逐条核对结果。" FontSize="{DynamicResource FontSizeBody}" Foreground="#175A63" TextWrapping="Wrap" LineHeight="22" Margin="11,0,0,0"/>
-                                </Grid>
-                            </Border>
-                        </Grid>
-
-                        <Grid Grid.Row="2">
+                        <Grid Grid.Row="1" Margin="0,16,0,0">
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <ItemsControl x:Name="ListGreen" Margin="30,0,22,24" ItemTemplate="{StaticResource PortableCardTemplate}"/>
                             </ScrollViewer>
@@ -1517,11 +1407,11 @@
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="软件推荐" FontSize="{DynamicResource FontSizeDisplay}" FontWeight="Bold"/>
                                             <Border Background="{DynamicResource BrandSoftBrush}" CornerRadius="{DynamicResource RadiusMd}" Padding="12,5" Margin="14,5,0,0" VerticalAlignment="Center">
-                                                <TextBlock Text="12 款工具 · 状态可查" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" Foreground="{DynamicResource BrandDarkBrush}"/>
+                                                <TextBlock x:Name="TxtPicksChip" Text="32 款工具 · 状态可查" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" Foreground="{DynamicResource BrandDarkBrush}"/>
                                             </Border>
                                             <TextBlock Style="{StaticResource InfoHint}" FontSize="{DynamicResource FontSizeSubtitle}" Margin="10,6,0,0" VerticalAlignment="Center">
                                                 <TextBlock.ToolTip>
-                                                    <ToolTip Style="{StaticResource CapsuleToolTip}" Content="每款列出用途、官网、发布者、许可与风险提示；检测范围包括卸载注册表、Windows Installer、Store 应用、开始菜单/桌面快捷方式、运行进程与常用绿色版目录；仍未找到时可手动定位 exe。"/>
+                                                    <ToolTip Style="{StaticResource CapsuleToolTip}" Content="覆盖文件磁盘、卸载系统、效率传输、看图设计、音乐阅读、科研工具 6 个方向共 32 款口碑工具。未安装的新工具排在前面，标「未安装 · 值得一试」，支持一键通过 winget 安装、复制安装命令或访问官网；已装软件显示本机真实版本号。"/>
                                                 </TextBlock.ToolTip>
                                             </TextBlock>
                                         </StackPanel>
@@ -2629,7 +2519,7 @@
                                         <TextBlock Style="{StaticResource InfoHint}" FontSize="{DynamicResource FontSizeSubtitle}" Margin="10,3,0,0" VerticalAlignment="Center">
                                             <TextBlock.ToolTip>
                                                 <ToolTip Style="{StaticResource CapsuleToolTip}" MaxWidth="520">
-                                                    <TextBlock TextWrapping="Wrap" LineHeight="20" Text="实际安装版本按可信度取证：热更新状态 → 应用版本清单 → 版本目录 → 主程序 exe 版本 → 注册表。&#x0a;• 有应用自身证据时取最高版本，注册表只作参考。&#x0a;• 实际版本不低于最新版本 → 拦截为误报。&#x0a;• 实际版本早于最新版本 → 列入可更新。&#x0a;• 版本未知、疑似占位版本或版本体系可能不一致 → 列入待确认。&#x0a;• 注册表版本落后导致的误报，可在卡片右侧点「修复」写回实际版本。&#x0a;• 绿色版需在独立目录、无卸载登记、无卸载程序且非暂存目录；MSI 同名同版本算安装版；已正常安装的同名软件旁孤立的 exe 算安装包；顶层只有便携启动器时会到子目录找主程序。&#x0a;• 每条都可展开「核验依据」逐项核对。"/>
+                                                    <TextBlock TextWrapping="Wrap" LineHeight="20" Text="实际安装版本按可信度取证：热更新状态 → 应用版本清单 → 版本目录 → 主程序 exe 版本 → 注册表。&#x0a;• 有应用自身证据时取最高版本，注册表只作参考。&#x0a;• 实际版本早于最新版本且来源明确 → 绿环，列入可直接更新。&#x0a;• 版本未知、疑似占位版本或版本体系可能不一致 → 黄环，合入可更新页并标注「待确认」。&#x0a;• 本机实际版本已达到或超过清单版本 → 视为无需更新，不再出现在列表中。&#x0a;• 绿色版需在独立目录、无卸载登记、无卸载程序且非暂存目录；MSI 同名同版本算安装版。&#x0a;• 每条都可展开右侧「查看技术依据」核对逐项明细。"/>
                                                 </ToolTip>
                                             </TextBlock.ToolTip>
                                         </TextBlock>
@@ -2671,7 +2561,7 @@
                                             <TextBlock Style="{StaticResource InfoHint}" FontSize="{DynamicResource FontSizeSubtitle}" Margin="10,4,0,0" VerticalAlignment="Center">
                                                 <TextBlock.ToolTip>
                                                     <ToolTip Style="{StaticResource CapsuleToolTip}" MaxWidth="480">
-                                                        <TextBlock TextWrapping="Wrap" LineHeight="20" Text="更新核验：综合联网清单、应用自身版本信息、主程序文件版本与注册表，分为可更新、待确认、已拦截误报；绿色版单独归类。&#x0a;解除占用：先查清占用者，由你勾选处理；后台占用哨兵可监控常被占用的目录。&#x0a;外设电量：原生 HID 直读鼠标、键盘、耳机、手柄电量与历史。&#x0a;AI 额度：覆盖 20 个常见 AI Agent 平台，其中 12 个可联网查询额度或余额，其余平台读取本机数据或只保存备注，并在任务栏显示胶囊。&#x0a;使用时长：按前台窗口计时，仅在 Maxxing 运行时记录，空闲两分钟自动暂停，只保留最近 180 天。&#x0a;其他：桌面布局、软件推荐。所有数据与凭据只保存在本机应用数据目录，不会上传，也不会随安装包分发。"/>
+                                                        <TextBlock TextWrapping="Wrap" LineHeight="20" Text="更新核验：综合联网清单、应用自身版本信息、主程序文件版本与注册表，可更新页统一展示可直接更新（绿环）与待确认（黄环）的软件；绿色版单独归类。&#x0a;解除占用：先查清占用者，由你勾选处理；后台占用哨兵可监控常被占用的目录。&#x0a;外设电量：原生 HID 直读鼠标、键盘、耳机、手柄电量与历史。&#x0a;AI 额度：覆盖 20 个常见 AI Agent 平台，其中 12 个可联网查询额度或余额，其余平台读取本机数据或只保存备注，并在任务栏显示胶囊。&#x0a;使用时长：按前台窗口计时，仅在 Maxxing 运行时记录，空闲两分钟自动暂停，只保留最近 180 天。&#x0a;其他：桌面布局、软件推荐。所有数据与凭据只保存在本机应用数据目录，不会上传，也不会随安装包分发。"/>
                                                     </ToolTip>
                                                 </TextBlock.ToolTip>
                                             </TextBlock>

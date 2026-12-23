@@ -24,7 +24,6 @@ public partial class MainWindow
         _interactionReady = true;
         BuildPaletteCommands();
         UpdateTimeRangePill(animate: false);
-        ShowVerifyStep(0, animate: false);
         UpdateTodoProgressCard(animate: false);
     }
 
@@ -53,16 +52,14 @@ public partial class MainWindow
     {
         _paletteCommands = new List<PaletteCommand>
         {
-            new("nav:overview", "总览", "查看可更新数量与核验流程", "\uE80F", "overview home summary 总览 首页 概览", "Ctrl+1"),
-            new("nav:verified", "可更新", "查看已核验、确认有更新的软件", "\uE896", "update verified upgrades apps 可更新 更新", "Ctrl+2"),
-            new("nav:uncertain", "待确认", "查看需要人工判断的条目", "\uE7BA", "uncertain pending review 待确认 人工", "Ctrl+3"),
-            new("nav:intercepted", "已拦截误报", "查看被拦下的误报和原因", "\uE733", "intercepted false positive blocked 已拦截 误报 拦截", "Ctrl+4"),
-            new("nav:history", "更新记录", "查看本机更新历史", "\uE81C", "history log records 更新记录 历史", "Ctrl+5"),
-            new("nav:green", "绿色版", "识别独立目录与便携软件", "\uE7B8", "portable green standalone 绿色版 便携", "Ctrl+6"),
-            new("nav:picks", "软件推荐", "挑选好用的小工具", "\uE734", "picks recommend apps 软件推荐 推荐 应用", "Ctrl+7"),
-            new("nav:battery", "外设电量", "查看键盘、鼠标、耳机剩余电量", "\uE83F", "battery peripherals mouse keyboard headset 外设 电量 鼠标 键盘 耳机", "Ctrl+8"),
+            new("nav:overview", "总览", "查看可更新概览与安装状态", "\uE80F", "overview home summary 总览 首页 概览", "Ctrl+1"),
+            new("nav:verified", "可更新", "查看可直接更新（绿环）与待确认（黄环）的软件", "\uE896", "update verified upgrades apps 可更新 更新 待确认", "Ctrl+2"),
+            new("nav:history", "更新记录", "查看本机更新历史", "\uE81C", "history log records 更新记录 历史", "Ctrl+3"),
+            new("nav:green", "绿色版", "识别独立目录与便携软件", "\uE7B8", "portable green standalone 绿色版 便携", "Ctrl+4"),
+            new("nav:picks", "软件推荐", "挑选好用的小工具", "\uE734", "picks recommend apps 软件推荐 推荐 应用", "Ctrl+5"),
+            new("nav:battery", "外设电量", "查看键盘、鼠标、耳机剩余电量", "\uE83F", "battery peripherals mouse keyboard headset 外设 电量 鼠标 键盘 耳机", "Ctrl+6"),
             new("nav:todo", "待办记事", "快速记下今天要做的事", "\uE9D5", "todo tasks notes 待办 记事 任务 清单", "Ctrl+T"),
-            new("nav:release", "解除占用", "查找并结束占用文件的进程", "\uE72E", "release unlock file lock 解除占用 占用 解锁", "Ctrl+9"),
+            new("nav:release", "解除占用", "查找并结束占用文件的进程", "\uE72E", "release unlock file lock 解除占用 占用 解锁", "Ctrl+7"),
             new("nav:layout", "桌面布局", "保存和恢复桌面图标位置", "\uE8FD", "layout desktop icons 桌面布局 图标 位置", ""),
             new("nav:usage", "AI 额度", "查看豆包、DeepSeek 等平台额度", "\uE9D2", "ai quota token usage 额度 token 豆包 deepseek codex gemini", ""),
             new("nav:timeuse", "使用时长", "查看前台应用使用时间", "\uE823", "time usage screen time 使用时长 时长 统计 应用", ""),
@@ -318,8 +315,6 @@ public partial class MainWindow
             {
                 "nav:overview" => NavOverview,
                 "nav:verified" => NavVerified,
-                "nav:uncertain" => NavUncertain,
-                "nav:intercepted" => NavIntercepted,
                 "nav:history" => NavHistory,
                 "nav:green" => NavGreen,
                 "nav:picks" => NavPicks,
@@ -380,159 +375,41 @@ public partial class MainWindow
         });
     }
 
-    // ==================== 总览：核验流程演示（灵感：REA / Craft Anything） ====================
+    // ==================== 总览：统计卡点击直达 ====================
 
-    private static readonly (string Title, string Desc, string Example, string Glyph, string Accent, string Soft)[] VerifySteps =
+    private void OverviewStatCard_Click(object sender, MouseButtonEventArgs e)
     {
-        ("第一步 · 先读两份清单，取并集",
-            "同时读取 winget upgrade 和 winget list，把 upgrade 里没列出的已安装软件也补进来，避免漏掉可更新项。",
-            "upgrade ∪ list → 待比对条目",
-            "\uE8A5", "#2F6BFF", "#E8F0FF"),
-        ("第二步 · 再查本机真实版本",
-            "先查应用自己的版本信息（热更新状态、应用清单、版本目录），再查主程序文件和注册表——以本机实际安装的版本为准。",
-            "应用自己的版本信息 → 1.21.1",
-            "\uE721", "#6B5CE7", "#EEEAFE"),
-        ("第三步 · 回查仓库，拦截误报",
-            "查 winget 仓库里的最新版本、发布日期和安装包 SHA256。版本相同或本机更高就标成误报并拦截；绿色版单独识别，不交给 winget 自动更新。",
-            "1.21.2 > 1.21.1 → 已核验 · 可更新",
-            "\uE930", "#0E8F63", "#E2F6EE"),
-    };
-
-    private int _verifyStepIndex;
-    private bool _verifyAutoOn;
-    private DispatcherTimer? _verifyAutoTimer;
-    private bool _verifyAutoAdvancing;
-
-    private void VerifyStep_Checked(object sender, RoutedEventArgs e)
-    {
-        if (!_interactionReady) return;
-        int idx = ReferenceEquals(sender, VerifyStepLocal) ? 1 : (ReferenceEquals(sender, VerifyStepRepo) ? 2 : 0);
-        ShowVerifyStep(idx, animate: !_verifyAutoAdvancing && IsLoaded);
-    }
-
-    private void VerifyStep_Click(object sender, RoutedEventArgs e)
-    {
-        if (_verifyAutoOn)
+        if (sender is not FrameworkElement fe) return;
+        string tag = fe.Tag as string ?? "";
+        switch (tag)
         {
-            _verifyAutoOn = false;
-            StopVerifyAutoTimer();
-            UpdateVerifyAutoUi();
+            case "Verified":
+            case "Uncertain":
+                if (NavVerified != null) NavVerified.IsChecked = true;
+                ShowPage(PageVerified);
+                break;
+            case "Green":
+                if (NavGreen != null) NavGreen.IsChecked = true;
+                ShowPage(PageGreen);
+                break;
         }
-    }
-
-    private void ShowVerifyStep(int index, bool animate)
-    {
-        index = Math.Clamp(index, 0, VerifySteps.Length - 1);
-        _verifyStepIndex = index;
-        var step = VerifySteps[index];
-        if (TxtVerifyStepTitle != null) TxtVerifyStepTitle.Text = step.Title;
-        if (TxtVerifyStepDesc != null) TxtVerifyStepDesc.Text = step.Desc;
-        if (TxtVerifyStepExample != null) TxtVerifyStepExample.Text = step.Example;
-        if (TxtVerifyStepIndex != null) TxtVerifyStepIndex.Text = $"0{index + 1} / 0{VerifySteps.Length}";
-        if (VerifyDetailIcon != null)
-        {
-            VerifyDetailIcon.Text = step.Glyph;
-            VerifyDetailIcon.Foreground = Brush(step.Accent);
-        }
-        if (VerifyDetailIconHost != null) VerifyDetailIconHost.Background = Brush(step.Soft);
-        if (TxtVerifyStepExample != null)
-        {
-            // 让示例文字像代码片段一样出现在浅色胶囊里
-            if (TxtVerifyStepExample.Parent is Border chip)
-            {
-                chip.Background = Brush(step.Soft);
-                chip.BorderBrush = Brush(step.Accent);
-            }
-        }
-        if (VerifyDetailCard == null) return;
-        if (!animate || !IsLoaded)
-        {
-            VerifyDetailCard.BeginAnimation(OpacityProperty, null);
-            VerifyDetailCard.Opacity = 1;
-            VerifyDetailShift?.BeginAnimation(TranslateTransform.YProperty, null);
-            if (VerifyDetailShift != null) VerifyDetailShift.Y = 0;
-            return;
-        }
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        VerifyDetailCard.BeginAnimation(OpacityProperty, new DoubleAnimation(0.3, 1, TimeSpan.FromMilliseconds(170)));
-        if (VerifyDetailShift != null)
-            VerifyDetailShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(7, 0, TimeSpan.FromMilliseconds(190)) { EasingFunction = ease });
-        if (VerifyDetailIconHost != null)
-        {
-            var scale = VerifyDetailIconHost.RenderTransform as ScaleTransform;
-            if (scale != null)
-            {
-                scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.88, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
-                scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.88, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
-            }
-        }
-    }
-
-    private void BtnVerifyAuto_Click(object sender, RoutedEventArgs e)
-    {
-        _verifyAutoOn = !_verifyAutoOn;
-        if (_verifyAutoOn)
-        {
-            _verifyAutoTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(3000) };
-            _verifyAutoTimer.Tick -= VerifyAutoTimer_Tick;
-            _verifyAutoTimer.Tick += VerifyAutoTimer_Tick;
-            _verifyAutoTimer.Start();
-            AdvanceVerifyAutoStep();
-        }
-        else StopVerifyAutoTimer();
-        UpdateVerifyAutoUi();
-    }
-
-    private void StopVerifyAutoTimer()
-    {
-        if (_verifyAutoTimer != null) _verifyAutoTimer.Stop();
-        UpdateVerifyAutoUi();
-    }
-
-    private void UpdateVerifyAutoUi()
-    {
-        if (TxtVerifyAutoLabel != null) TxtVerifyAutoLabel.Text = _verifyAutoOn ? "停止演示" : "自动演示";
-        if (BtnVerifyAuto != null)
-        {
-            BtnVerifyAuto.Background = _verifyAutoOn ? Brush("#E8F0FF") : Brush("#F5F8FE");
-            BtnVerifyAuto.BorderBrush = _verifyAutoOn ? Brush("#B9CFFA") : Brush("#DCE5F4");
-        }
-    }
-
-    private void VerifyAutoTimer_Tick(object? sender, EventArgs e)
-    {
-        if (!_verifyAutoOn) { StopVerifyAutoTimer(); return; }
-        if (PageOverview?.Visibility != Visibility.Visible) return;
-        AdvanceVerifyAutoStep();
-    }
-
-    private void AdvanceVerifyAutoStep()
-    {
-        int next = (_verifyStepIndex + 1) % VerifySteps.Length;
-        _verifyAutoAdvancing = true;
-        if (next == 0) VerifyStepRead.IsChecked = true;
-        else if (next == 1) VerifyStepLocal.IsChecked = true;
-        else VerifyStepRepo.IsChecked = true;
-        _verifyAutoAdvancing = false;
-        ShowVerifyStep(next, animate: true);
+        e.Handled = true;
     }
 
     // ==================== 总览：扫描完成动效与数字滚动 ====================
 
     private int _shownVerified = -1;
     private int _shownUncertain = -1;
-    private int _shownIntercepted = -1;
     private int _shownPortable = -1;
     private int _shownInstalled = -1;
 
-    private void UpdateOverviewStatsAnimated(int verified, int uncertain, int intercepted, int portable, int installed)
+    private void UpdateOverviewStatsAnimated(int verified, int uncertain, int portable, int installed)
     {
-        bool changed = verified != _shownVerified || uncertain != _shownUncertain || intercepted != _shownIntercepted
+        bool changed = verified != _shownVerified || uncertain != _shownUncertain
                        || portable != _shownPortable || installed != _shownInstalled;
         bool animate = _interactionReady && changed && IsLoaded;
         int oldVerified = _shownVerified;
         int oldUncertain = _shownUncertain;
-        int oldIntercepted = _shownIntercepted;
         int oldPortable = _shownPortable;
         int oldInstalled = _shownInstalled;
         if (TxtHeroNumber != null)
@@ -543,7 +420,6 @@ public partial class MainWindow
         _shownVerified = verified;
         SetCounterText(TxtStatVerified, oldVerified, verified, animate);
         SetCounterText(TxtStatUncertain, oldUncertain, uncertain, animate);
-        SetCounterText(TxtStatIntercepted, oldIntercepted, intercepted, animate);
         SetCounterText(TxtStatPortable, oldPortable, portable, animate);
         if (TxtStatInstalled != null)
         {
@@ -551,7 +427,6 @@ public partial class MainWindow
             else AnimateCounterText(TxtStatInstalled, oldInstalled < 0 ? 0 : oldInstalled, installed, 500);
         }
         _shownUncertain = uncertain;
-        _shownIntercepted = intercepted;
         _shownPortable = portable;
         _shownInstalled = installed;
     }
@@ -616,8 +491,8 @@ public partial class MainWindow
         keys.KeyFrames.Add(new EasingDoubleKeyFrame(0.55, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(70))));
         keys.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(680))));
         HeroPulseRing.BeginAnimation(OpacityProperty, keys);
-        // 四张统计卡依次弹一下，像流水线逐项确认
-        var cards = new[] { TxtStatVerified, TxtStatUncertain, TxtStatIntercepted, TxtStatPortable };
+        // 三张统计卡依次弹一下
+        var cards = new[] { TxtStatVerified, TxtStatUncertain, TxtStatPortable };
         for (int i = 0; i < cards.Length; i++)
         {
             if (cards[i]?.Parent is not FrameworkElement parent) continue;
@@ -879,10 +754,51 @@ public partial class MainWindow
         await Task.Delay(700);
         UpdateLayout();
         CaptureRootTo(System.IO.Path.Combine(dir, stem + "-scanned" + ext));
-        if (VerifyStepLocal != null) VerifyStepLocal.IsChecked = true;
-        await Task.Delay(380);
+        if (NavVerified != null) NavVerified.IsChecked = true;
+        ShowPage(PageVerified);
+        await Task.Delay(500);
+        PageVerified.BeginAnimation(OpacityProperty, null);
+        PageVerified.Opacity = 1;
         UpdateLayout();
-        CaptureRootTo(System.IO.Path.Combine(dir, stem + "-verify-local" + ext));
+        CaptureRootTo(System.IO.Path.Combine(dir, stem + "-verified" + ext));
+        if (_updatableAll.Any(i => i.Status == Maxxing.Models.VerifyStatus.Uncertain))
+        {
+            ListVerified.ItemsSource = _updatableAll.Where(i => i.Status == Maxxing.Models.VerifyStatus.Uncertain).ToList();
+            await Task.Delay(300);
+            PageVerified.BeginAnimation(OpacityProperty, null);
+            PageVerified.Opacity = 1;
+            UpdateLayout();
+            CaptureRootTo(System.IO.Path.Combine(dir, stem + "-uncertain" + ext));
+            ListVerified.ItemsSource = _updatableAll;
+            UpdateSelectionUi();
+        }
+        if (NavGreen != null) NavGreen.IsChecked = true;
+        ShowPage(PageGreen);
+        await Task.Delay(450);
+        PageGreen.BeginAnimation(OpacityProperty, null);
+        PageGreen.Opacity = 1;
+        UpdateLayout();
+        CaptureRootTo(System.IO.Path.Combine(dir, stem + "-green" + ext));
+        if (BtnGreenCriteria?.ToolTip is System.Windows.Controls.ToolTip greenTip)
+        {
+            greenTip.IsOpen = true;
+            await Task.Delay(350);
+            UpdateLayout();
+            try
+            {
+                int tw = Math.Max(1, (int)Math.Ceiling(greenTip.ActualWidth));
+                int th = Math.Max(1, (int)Math.Ceiling(greenTip.ActualHeight));
+                var rtbTip = new System.Windows.Media.Imaging.RenderTargetBitmap(tw, th, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                rtbTip.Render(greenTip);
+                var encTip = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                encTip.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtbTip));
+                using (var fsTip = System.IO.File.Create(System.IO.Path.Combine(dir, stem + "-green-tip" + ext))) encTip.Save(fsTip);
+            }
+            catch { }
+            greenTip.IsOpen = false;
+        }
+        if (NavOverview != null) NavOverview.IsChecked = true;
+        ShowPage(PageOverview);
         OpenCommandPalette();
         await Task.Delay(320);
         UpdateLayout();

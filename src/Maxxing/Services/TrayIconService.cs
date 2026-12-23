@@ -1,4 +1,3 @@
-using System.Windows;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
 
@@ -6,14 +5,16 @@ namespace Maxxing.Services;
 
 /// <summary>
 /// 系统托盘图标：主窗口点 X 隐藏后，靠它重新打开或真正退出。
+/// 右键菜单用 WPF 自绘的 <see cref="TrayMenuWindow"/>，外观与主界面统一。
 /// </summary>
 public sealed class TrayIconService : IDisposable
 {
     private readonly Forms.NotifyIcon _icon;
-    private readonly Forms.ContextMenuStrip _menu;
+    private readonly Forms.ContextMenuStrip _menuRequestProxy;
+    private readonly TrayMenuWindow _menu;
     private readonly Drawing.Icon _iconImage;
     private readonly bool _ownsIcon;
-    private readonly Forms.ToolStripMenuItem _pauseBattery;
+    private long _lastMenuRequestTick;
 
     public event Action? OpenRequested;
     public event Action? TodoRequested;
@@ -28,41 +29,47 @@ public sealed class TrayIconService : IDisposable
         _ownsIcon = loaded != null;
         _iconImage = loaded ?? Drawing.SystemIcons.Application;
 
-        _menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
-        var open = new Forms.ToolStripMenuItem("打开 Maxxing")
+        _menu = new TrayMenuWindow();
+        _menu.OpenRequested += () => OpenRequested?.Invoke();
+        _menu.TodoRequested += () => TodoRequested?.Invoke();
+        _menu.CheckUpdateRequested += () => CheckUpdateRequested?.Invoke();
+        _menu.SettingsRequested += () => SettingsRequested?.Invoke();
+        _menu.ToggleBatteryRequested += () => ToggleBatteryRequested?.Invoke();
+        _menu.ExitRequested += () => ExitRequested?.Invoke();
+
+        // Win11 托盘图标右键时系统发来的是「请求上下文菜单」消息，WinForms 只有挂了 ContextMenuStrip 才会处理它；
+        // 这里挂一个空菜单，在 Opening 里取消掉原生菜单，换成自绘的 WPF 菜单。
+        _menuRequestProxy = new Forms.ContextMenuStrip();
+        _menuRequestProxy.Opening += (_, e) =>
         {
-            Font = new Drawing.Font(_menu.Font, Drawing.FontStyle.Bold),
+            e.Cancel = true;
+            RequestTrayMenu();
         };
-        open.Click += (_, _) => OpenRequested?.Invoke();
-        var todo = new Forms.ToolStripMenuItem("待办记事");
-        todo.Click += (_, _) => TodoRequested?.Invoke();
-        var checkUpdate = new Forms.ToolStripMenuItem("检查更新");
-        checkUpdate.Click += (_, _) => CheckUpdateRequested?.Invoke();
-        var settings = new Forms.ToolStripMenuItem("打开设置");
-        settings.Click += (_, _) => SettingsRequested?.Invoke();
-        _pauseBattery = new Forms.ToolStripMenuItem("暂停电量监控");
-        _pauseBattery.Click += (_, _) => ToggleBatteryRequested?.Invoke();
-        var exit = new Forms.ToolStripMenuItem("退出 Maxxing");
-        exit.Click += (_, _) => ExitRequested?.Invoke();
-        _menu.Items.Add(open);
-        _menu.Items.Add(todo);
-        _menu.Items.Add(checkUpdate);
-        _menu.Items.Add(settings);
-        _menu.Items.Add(_pauseBattery);
-        _menu.Items.Add(new Forms.ToolStripSeparator());
-        _menu.Items.Add(exit);
 
         _icon = new Forms.NotifyIcon
         {
             Text = tooltip.Length > 60 ? tooltip[..60] : tooltip,
             Icon = _iconImage,
-            ContextMenuStrip = _menu,
+            ContextMenuStrip = _menuRequestProxy,
             Visible = true,
         };
         _icon.MouseClick += (_, e) =>
         {
             if (e.Button == Forms.MouseButtons.Left) OpenRequested?.Invoke();
         };
+        _icon.MouseUp += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Right) RequestTrayMenu();
+        };
+    }
+
+    /// <summary>同一次右键可能同时触发 MouseUp 和上下文菜单请求，短时间内的重复请求只响应一次。</summary>
+    private void RequestTrayMenu()
+    {
+        long now = Environment.TickCount64;
+        if (now - _lastMenuRequestTick < 250) return;
+        _lastMenuRequestTick = now;
+        ShowMenuAt(Forms.Cursor.Position);
     }
 
     private static Drawing.Icon? LoadAppIcon()
@@ -100,14 +107,31 @@ public sealed class TrayIconService : IDisposable
     /// <summary>托盘菜单里的电量监控开关文案随状态切换。</summary>
     public void UpdateBatteryPauseLabel(bool paused)
     {
-        try { _pauseBattery.Text = paused ? "继续电量监控" : "暂停电量监控"; } catch { }
+        try { _menu.UpdateBatteryPause(paused); } catch { }
     }
+
+    private void ShowMenuAt(Drawing.Point screenPx)
+    {
+        try
+        {
+            if (_menu.IsVisible) { _menu.HideMenu(); return; }
+            _menu.ShowAt(screenPx.X, screenPx.Y);
+        }
+        catch { }
+    }
+
+    internal TrayMenuWindow MenuForTest => _menu;
+
+    internal void ShowMenuAt(int screenPxX, int screenPxY) => _menu.ShowAt(screenPxX, screenPxY);
+
+    internal void HideMenu() => _menu.HideMenu();
 
     public void Dispose()
     {
         try { _icon.Visible = false; } catch { }
         try { _icon.Dispose(); } catch { }
-        try { _menu.Dispose(); } catch { }
+        try { _menuRequestProxy.Dispose(); } catch { }
+        try { _menu.ForceClose(); } catch { }
         if (_ownsIcon)
         {
             try { _iconImage.Dispose(); } catch { }
