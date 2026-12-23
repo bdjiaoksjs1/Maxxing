@@ -1,0 +1,11 @@
+{
+  "apply_source_result": "failure",
+  "build_release_result": "skipped",
+  "csproj_blob_sha": "8c2f06c8772a7fc83aa7f731734fca09e7f21baa",
+  "csproj_match_expected": false,
+  "release_url": "",
+  "release_tag": "",
+  "release_draft": null,
+  "release_prerelease": null,
+  "assets": {}
+}
