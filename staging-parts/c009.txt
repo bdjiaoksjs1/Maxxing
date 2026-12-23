@@ -1,0 +1,49 @@
+-            new("nav:battery", "外设电量", "查看键盘、鼠标、耳机剩余电量", "\uE83F", "battery peripherals mouse keyboard headset 外设 电量 鼠标 键盘 耳机", "Ctrl+6"),
+-            new("nav:todo", "待办记事", "快速记下今天要做的事", "\uE9D5", "todo tasks notes 待办 记事 任务 清单", "Ctrl+T"),
+-            new("nav:release", "解除占用", "查找并结束占用文件的进程", "\uE72E", "release unlock file lock 解除占用 占用 解锁", "Ctrl+7"),
+-            new("nav:layout", "桌面布局", "保存和恢复桌面图标位置", "\uE8FD", "layout desktop icons 桌面布局 图标 位置", ""),
+-            new("nav:usage", "AI 额度", "查看豆包、DeepSeek 等平台额度", "\uE9D2", "ai quota token usage 额度 token 豆包 deepseek codex gemini", ""),
+-            new("nav:timeuse", "使用时长", "查看前台应用使用时间", "\uE823", "time usage screen time 使用时长 时长 统计 应用", ""),
+-            new("nav:settings", "设置", "外观、启动、胶囊与自动化选项", "\uE713", "settings preferences appearance 设置 外观 启动 选项", "Ctrl+0"),
+-            new("nav:about", "关于", "版本信息与项目说明", "\uE946", "about version info 关于 版本 信息", ""),
+-        };
+-        AddAction("act:rescan", "重新扫描本机软件", "重新核对已安装版本与 winget 清单", "\uE72C", "rescan scan refresh update 重新扫描 扫描 刷新 检查 更新", "F5");
+-        AddAction("act:new-todo", "写一条待办", "跳到待办页并聚焦快速输入框", "\uE710", "new todo add task write 新建 添加 写 待办 记事", "");
+-        AddAction("act:battery-refresh", "刷新外设电量", "重新读取鼠标、键盘和耳机电量", "\uE895", "battery refresh peripheral 刷新 电量 外设 鼠标 键盘 耳机", "");
+-        AddAction("act:usage-refresh", "刷新 AI 额度", "重新拉取各平台额度数据", "\uE72C", "quota refresh ai 刷新 额度 平台", "");
+-        AddAction("act:shortcuts", "查看快捷键说明", "查看窗口内可用的快捷键", "\uE765", "shortcut keyboard help 快捷键 帮助 说明", "F1");
+-    }
+-
+-    private void AddAction(string id, string title, string subtitle, string glyph, string keywords, string shortcut)
+-        => _paletteCommands.Add(new PaletteCommand(id, title, subtitle, glyph, keywords, shortcut));
+-
+-    private void CommandPaletteChip_Click(object sender, RoutedEventArgs e) => OpenCommandPalette();
+-
+-    private void OpenCommandPalette()
+-    {
+-        if (CommandPaletteOverlay == null || _paletteOpen) return;
+-        if (UpdateOverlay?.Visibility == Visibility.Visible || ReleaseOverlay?.Visibility == Visibility.Visible) return;
+-        if (ScanOverlay?.Visibility == Visibility.Visible) return;
+-        _paletteOpen = true;
+-        _paletteToken++;
+-        _palettePreviousFocus = Keyboard.FocusedElement;
+-        BuildPaletteCommands();
+-        _paletteRendering = true;
+-        TxtCommandSearch.Text = "";
+-        if (CommandSearchPlaceholder != null) CommandSearchPlaceholder.Visibility = Visibility.Visible;
+-        _paletteRendering = false;
+-        _commandSelected = 0;
+-        CommandPaletteOverlay.Visibility = Visibility.Visible;
+-        CommandPaletteOverlay.Opacity = 0;
+-        CommandPaletteOverlay.IsHitTestVisible = true;
+-        RefreshCommandList();
+-        int token = _paletteToken;
+-        CommandPaletteOverlay.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120)));
+-        if (CommandPaletteScale != null)
+-        {
+-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+-            CommandPaletteScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.96, 1, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease });
+-            CommandPaletteScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.96, 1, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease });
+-        }
+-        if (CommandPaletteShift != null)
+-            CommandPaletteShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(170)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
