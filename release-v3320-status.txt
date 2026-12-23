@@ -1,11 +1,14 @@
 {
-  "apply_source_result": "failure",
-  "build_release_result": "skipped",
-  "csproj_blob_sha": "8c2f06c8772a7fc83aa7f731734fca09e7f21baa",
-  "csproj_match_expected": false,
-  "release_url": "",
-  "release_tag": "",
-  "release_draft": null,
-  "release_prerelease": null,
-  "assets": {}
+  "apply_source_result": "success",
+  "build_release_result": "success",
+  "csproj_blob_sha": "eb7b45e05cd61ba0b76b366deaf573f8e9dd76bc",
+  "csproj_match_expected": true,
+  "release_url": "https://github.com/bdjiaoksjs1/Maxxing/releases/tag/v3.3.20",
+  "release_tag": "v3.3.20",
+  "release_draft": false,
+  "release_prerelease": false,
+  "assets": {
+    "Maxxing.exe": 72485149,
+    "Maxxing.exe.sha256": 78
+  }
 }
