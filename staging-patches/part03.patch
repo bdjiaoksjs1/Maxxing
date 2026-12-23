@@ -1,0 +1,537 @@
++
++            string targetDir = Path.Combine(nonSysDrive, "MaxxingInstallTest");
++            string p2 = Path.Combine(dir, stem + "-invalid" + ext);
++            SaveWindowPng(dlg, p2);
++
++            var good = dlg.TestConfirm(targetDir, true);
++            bool goodAccepted = good.ClosedWithPlan && dlg.Plan != null
++                && string.Equals(dlg.Plan.TargetDir, targetDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
++            // 因 TestConfirm 确认后会关闭窗口，下面另外重开一个窗口检查向导模式与路径联动
++            bool resultMain = contentOk && rootRejected && winRejected && goodAccepted;
++
++            var dlg2 = new Dialogs.InstallLocationDialog(sampleApp, null)
++            {
++                WindowStartupLocation = WindowStartupLocation.CenterScreen,
++                ShowInTaskbar = false,
++            };
++            dlg2.Show();
++            await Task.Delay(1200);
++            dlg2.BeginAnimation(System.Windows.Window.OpacityProperty, null);
++            dlg2.Opacity = 1;
++            dlg2.UpdateLayout();
++
++            // 测试覆盖向导模式开关（不点击按钮避免触发真实安装）：直接核对参数生成器
++            string locArg = Services.InstallLocationPlanner.BuildInstallArguments(sampleApp.WingetId, targetDir, false);
++            bool argOk = locArg.Contains($"--location \"{targetDir}\"") && locArg.Contains("--disable-interactivity");
++
++            dlg2.Close();
++            ok = resultMain && argOk;
++            string detail = $"ok={ok}; rootRejected={rootRejected}; winRejected={winRejected}; goodAccepted={goodAccepted}; contentOk={contentOk}; argOk={argOk}; targetDir={targetDir}; images={p1};{p2}";
++            try { File.WriteAllText(outBase + ".txt", detail); } catch { }
++            Console.WriteLine("install-location-ui-test " + detail);
++        }
++        catch (Exception ex)
++        {
++            try { File.WriteAllText(outBase + ".error.txt", ex.ToString()); } catch { }
++            Console.WriteLine("install-location-ui-test error: " + ex.Message);
++        }
++        finally
++        {
++            try { if (dlg != null) dlg.Close(); } catch { }
++        }
+     }
+ 
+     private static async Task RunTrayMenuUiTestAsync(string[] args)
+@@ -1573,6 +1880,8 @@
+             WindowStartupLocation = System.Windows.WindowStartupLocation.Manual,
+             WindowStyle = System.Windows.WindowStyle.None,
+             AllowsTransparency = true,
++            ShowActivated = false,
++            ShowInTaskbar = false,
+             Background = System.Windows.Media.Brushes.Transparent,
+             Width = 360,
+             Height = 700,
+@@ -1605,6 +1914,34 @@
+         panel.Children.Add(freeCard);
+         Canvas.SetLeft(freeCard, 24); Canvas.SetTop(freeCard, 290);
+ 
++        // 模拟页 2：带位置与多来源分组的更新卡片（核验位置标签与来源标签对齐）
++        var sampleApps = new List<UpdateItem>
++        {
++            new() { Name = "Visual Studio Code", LocalVersion = "1.106.0", AvailableVersion = "1.108.1", Source = "winget", Category = "开发工具", WingetId = "Microsoft.VisualStudioCode", IsCoveredByBundle = false, InstallLocation = @"C:\Users\yh461\AppData\Local\Programs\Microsoft VS Code" },
++            new() { Name = "7-Zip", LocalVersion = "24.08", AvailableVersion = "25.00", Source = "winget", Category = "压缩工具", WingetId = "7zip.7zip", IsCoveredByBundle = false, InstallLocation = @"D:\Program Files\7-Zip", IsPendingConfirm = true },
++            new() { Name = "Doubao", LocalVersion = "1.82.2", AvailableVersion = "1.83.0", Source = "store", Category = "AI 助手", WingetId = "", IsCoveredByBundle = false, InstallLocation = @"C:\Program Files\WindowsApps\Doubao_1.83.0_x64" },
++        };
++        var updPanel = new StackPanel { Width = 860 };
++        foreach (var item in sampleApps)
++        {
++            var meta = string.IsNullOrWhiteSpace(item.Source) ? item.Category : $"{item.Category}  ·  {item.Source}";
++            string locText = string.IsNullOrWhiteSpace(item.InstallLocation) ? "安装位置：暂未识别（将先查找原位置再更新）" : $"安装位置：{item.InstallLocation}";
++            var metaTb = new System.Windows.Controls.TextBlock { Text = meta, FontSize = 12, Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextTertiaryBrush"], Margin = new System.Windows.Thickness(0, 3, 0, 0) };
++            var locTb = new System.Windows.Controls.TextBlock
++            {
++                Text = locText,
++                FontSize = 12,
++                Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextSecondaryBrush"],
++                Margin = new System.Windows.Thickness(0, 4, 0, 0),
++                TextTrimming = System.Windows.TextTrimming.CharacterEllipsis,
++                ToolTip = item.InstallLocation
++            };
++            var nameTb = new System.Windows.Controls.TextBlock { Text = item.Name, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextPrimaryBrush"] };
++            var infoStack = new StackPanel();
++            infoStack.Children.Add(nameTb);
++            infoStack.Children.Add(metaTb);
++            infoStack.Children.Add(locTb);
++            var border = new System.Windows.Controls.Border { Background = (System.Windows.Media.Brush)Application.Current.Resources["SurfaceBrush"], BorderBrush = (System.Windows.Media.Brush)Application.Current.Resources["BorderBrush"], BorderThickness = new System.Windows.Thickness(1), CornerRadius = new System.Windows.CornerRadius(12), Padding = new System.Windows.Thickness(16, 14, 16, 14), Margin = new System.Windows.Thickness(0, 0, 0, 12), Child = infoStack, Effect = (System.Windows.Media.Effects.Effect?)Application.Current.Resources["CardShadow"] };
++            System.Windows.Automation.AutomationProperties.SetAutomationId(locTb, "Location_" + item.Name);
++            updPanel.Children.Add(border);
++        }
++        Canvas.SetLeft(updPanel, 24); Canvas.SetTop(updPanel, 290 + 160);
++        panel.Children.Add(updPanel);
++
+         var window = new System.Windows.Window
+         {
+             Title = "maxxing-tray-ui-preview",
+@@ -1647,7 +1984,7 @@
+         }
+         if (!File.Exists(outBase) || !File.Exists(outBase + "-2-freetier.png"))
+         {
+-            Console.WriteLine("tray-menu-ui-test ok=False (missing screenshots)");
++            Console.WriteLine("tray-menu-ui-test ok=False (missing screenshots)");
+             return;
+         }
+         Console.WriteLine("tray-menu-ui-test ok=True images=" + outBase + "," + outBase + "-2-freetier.png");
+@@ -1684,12 +2021,13 @@
+         try
+         {
+             var win = new MainWindow { ShowInTaskbar = false };
++            MainWindow? capWin = null;
+             win.WindowStartupLocation = System.Windows.WindowStartupLocation.Manual;
+             win.Left = -10000; win.Top = -10000;
+             win.Show();
+             await Task.Delay(3000);
+ 
+-            string? selected = args.SkipWhile(a => a != "--page").Skip(1).FirstOrDefault();
++            string? selected = args.SkipWhile(a => a != "--page").Skip(1).FirstOrDefault();
++            bool withGreenTip = args.Contains("--green-tip");
+             if (!string.IsNullOrEmpty(selected))
+             {
+                 var m = typeof(MainWindow).GetMethod("NavigateTo", BindingFlags.NonPublic | BindingFlags.Instance);
+@@ -1706,7 +2044,19 @@
+             win.Activate();
+             win.BeginAnimation(System.Windows.Window.OpacityProperty, null);
+             win.Opacity = 1;
++            if (withGreenTip)
++            {
++                // 悬停提示卡预览：直接把提示卡作为可见弹出层摆到卡片旁边截图（不干扰主窗口 DPI）
++                var popup = typeof(MainWindow).GetField("GreenTipPopup", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(win) as System.Windows.Controls.Primitives.Popup;
++                if (popup != null)
++                {
++                    popup.IsOpen = true;
++                    await Task.Delay(800);
++                    popup.UpdateLayout();
++                    popup.Dispatcher.Invoke(() => { });
++                }
++            }
+             await Task.Delay(800);
+             win.UpdateLayout();
+             int pw = (int)Math.Ceiling(win.ActualWidth);
+@@ -1719,6 +2069,19 @@
+             using (var fs = File.Create(outBase))
+                 enc.Save(fs);
+ 
++            if (withGreenTip)
++            {
++                // 悬停态主窗口：额外把绿色提示卡片本体渲染为单独图片，便于肉眼核对文字与排版
++                var popup = typeof(MainWindow).GetField("GreenTipPopup", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(win) as System.Windows.Controls.Primitives.Popup;
++                if (popup?.Child is System.Windows.FrameworkElement tipEl)
++                {
++                    tipEl.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
++                    tipEl.Arrange(new System.Windows.Rect(0, 0, tipEl.DesiredSize.Width, tipEl.DesiredSize.Height));
++                    tipEl.UpdateLayout();
++                    var tipBmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(tipEl.ActualWidth), (int)Math.Ceiling(tipEl.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
++                    tipBmp.Render(tipEl);
++                    var tipEnc = new System.Windows.Media.Imaging.PngBitmapEncoder();
++                    tipEnc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(tipBmp));
++                    using var tfs = File.Create(outBase + ".tip.png");
++                    tipEnc.Save(tfs);
++                }
++            }
+             win.Close();
+             Console.WriteLine("interactions-ui-test ok=True image=" + outBase);
+         }
+@@ -1754,8 +2117,11 @@
+         }
+         var lines = new List<string>
+         {
+-            $"version={System.Reflection.Assembly.GetExecutingAssembly().GetName().Version} dev={Storage.IsDevEdition}",
+-            $"dataDir={Storage.DataDir} exists={Directory.Exists(Storage.DataDir)}",
++            $"version={System.Reflection.Assembly.GetExecutingAssembly().GetName().Version} dev={Storage.IsDevEdition}",
++            $"dataDir={Storage.DataDir} isolated={Storage.IsIsolatedDataDir} exists={Directory.Exists(Storage.DataDir)}",
++            $"processId={Environment.ProcessId} args={string.Join(' ', args)}",
++            $"testMode={Storage.IsTestMode}",
++            $"expectedTrayGuid={TrayIconService.EditionTrayGuid}",
+         };
+         foreach (string t in testNames)
+         {
+@@ -1788,7 +2154,7 @@
+                     Console.WriteLine("selftest roundtrip OK");
+                     break;
+                 case "dev-reset":
+-                    // 验证开发版重置后目录被清空重建
++                    // 测试模式下 DevResetService 会把数据指向隔离目录，不碰真实用户目录
+                     Directory.CreateDirectory(Storage.DataDir);
+                     string probe = Path.Combine(Storage.DataDir, "selftest-marker.txt");
+                     File.WriteAllText(probe, "x");
+diff --git a/src/Maxxing/Dialogs/InstallLocationDialog.cs b/src/Maxxing/Dialogs/InstallLocationDialog.cs
+new file mode 100644
+--- /dev/null
++++ b/src/Maxxing/Dialogs/InstallLocationDialog.cs
+@@ -0,0 +1,311 @@
++using System.Diagnostics;
++using System.IO;
++using System.Text;
++using System.Windows;
++using System.Windows.Controls;
++using System.Windows.Media;
++using Maxxing.Models;
++using Maxxing.Services;
++
++namespace Maxxing.Dialogs;
++
++/// <summary>
++/// 一键安装前的「安装位置」选择对话框：默认推荐非系统盘（优先剩余空间充足且非 C: 的固定磁盘）+ Apps\软件名 目录，
++/// 允许用户改盘/改目录、浏览文件夹、选择「静默安装（带 --location）」或「打开官方安装向导自己选目录（带 -i --location）」。
++/// </summary>
++public partial class InstallLocationDialog : Window
++{
++    private readonly RecommendedApp _app;
++    private readonly ComboBox _driveCombo = new() { FontSize = 13, MinHeight = 34, Margin = new Thickness(0, 0, 8, 0) };
++    private readonly TextBox _pathBox = new() { FontSize = 13, Padding = new Thickness(10, 6, 10, 6) };
++    private readonly Button _browseBtn = new() { Content = "浏览…", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(8, 0, 0, 0), Cursor = System.Windows.Input.Cursors.Hand };
++    private readonly RadioButton _modeSilent = new() { GroupName = "InstallMode", FontSize = 13, IsChecked = true, Margin = new Thickness(0, 0, 0, 6) };
++    private readonly RadioButton _modeWizard = new() { GroupName = "InstallMode", FontSize = 13, IsChecked = false };
++    private readonly TextBlock _modeHint = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), LineHeight = 19 };
++    private readonly TextBlock _errorText = new() { FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26)), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed };
++    private readonly TextBlock _spaceInfo = new() { FontSize = 12, Margin = new Thickness(0, 6, 0, 0) };
++    private readonly TextBox _subDirBox = new() { FontSize = 12, Padding = new Thickness(8, 4, 8, 4), Width = 210, HorizontalAlignment = HorizontalAlignment.Left };
++
++    public InstallLocationPlan? Plan { get; private set; }
++
++    private sealed record DriveChoice(string DriveRoot, string Label, DriveInfo? Info)
++    {
++        public override string ToString() => Label;
++    }
++
++    public InstallLocationDialog(RecommendedApp app, Window? owner)
++    {
++        _app = app;
++        Owner = owner;
++        Title = "选择安装位置 - " + app.Name;
++        Width = 680;
++        Height = 680;
++        MinWidth = 600;
++        MinHeight = 600;
++        WindowStartupLocation = owner != null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen;
++        Background = new SolidColorBrush(Color.FromRgb(0xF7, 0xF8, 0xFA));
++        FontFamily = new FontFamily("Microsoft YaHei UI");
++
++        BuildUi();
++        PopulateDrives();
++
++        _driveCombo.SelectionChanged += (_, _) => OnDriveChanged();
++        _pathBox.TextChanged += (_, _) => RefreshSpaceAndError();
++        _browseBtn.Click += (_, _) => BrowseFolder();
++        _modeSilent.Checked += (_, _) => RefreshModeHint();
++        _modeWizard.Checked += (_, _) => RefreshModeHint();
++        RefreshModeHint();
++        RefreshSpaceAndError();
++    }
++
++    private Brush ResBrush(string key, string fallbackHex)
++        => TryFindResource(key) as Brush ?? new SolidColorBrush((Color)ColorConverter.ConvertFromString(fallbackHex));
++
++    private void BuildUi()
++    {
++        var root = new Grid { Margin = new Thickness(26, 22, 26, 22) };
++        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
++        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
++        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
++
++        var header = new StackPanel { Margin = new Thickness(0, 0, 0, 16) };
++        var title = new TextBlock { Text = "选择「" + _app.Name + "」的安装位置", FontSize = 19, FontWeight = FontWeights.Bold, Foreground = ResBrush("TextPrimaryBrush", "#1F2328") };
++        var subtitle = new TextBlock
++        {
++            Text = $"软件包 ID：{_app.WingetId}    分类：{_app.Category}\n默认推荐非系统盘，避免软件更新或卸载残留堆积在 C 盘；你也可以改成任何非系统盘目录。",
++            FontSize = 12,
++            Foreground = ResBrush("TextSecondaryBrush", "#57606A"),
++            TextWrapping = TextWrapping.Wrap,
++            Margin = new Thickness(0, 8, 0, 0),
++            LineHeight = 19,
++        };
++        header.Children.Add(title);
++        header.Children.Add(subtitle);
++        Grid.SetRow(header, 0);
++        root.Children.Add(header);
++
++        var card = new Border
++        {
++            Background = ResBrush("SurfaceBrush", "#FFFFFF"),
++            BorderBrush = ResBrush("BorderBrush", "#E5E7EB"),
++            BorderThickness = new Thickness(1),
++            CornerRadius = new CornerRadius(14),
++            Padding = new Thickness(20, 18, 20, 18),
++        };
++        var body = new StackPanel();
++
++        body.Children.Add(SectionLabel("1. 选择安装盘"));
++        var driveRow = new Grid();
++        driveRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
++        driveRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
++        Grid.SetColumn(_driveCombo, 0);
++        driveRow.Children.Add(_driveCombo);
++        var refreshBtn = new Button { Content = "刷新磁盘", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(8, 0, 0, 0), Cursor = System.Windows.Input.Cursors.Hand };
++        refreshBtn.Click += (_, _) => PopulateDrives(true);
++        Grid.SetColumn(refreshBtn, 1);
++        driveRow.Children.Add(refreshBtn);
++        body.Children.Add(driveRow);
++
++        body.Children.Add(_spaceInfo);
++
++        var subRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0), VerticalAlignment = VerticalAlignment.Center };
++        subRow.Children.Add(new TextBlock { Text = "子目录名：", FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Foreground = ResBrush("TextSecondaryBrush", "#57606A") });
++        _subDirBox.Text = SafeFolderName(_app.Name);
++        _subDirBox.TextChanged += (_, _) =>
++        {
++            if (_syncingSubDir) return;
++            OnDriveChanged(keepManualLeaf: false);
++        };
++        subRow.Children.Add(_subDirBox);
++        subRow.Children.Add(new TextBlock { Text = "（自动拼接在所选盘符下，也可在下方直接编辑完整路径）", FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Foreground = ResBrush("TextTertiaryBrush", "#8C959F") });
++        body.Children.Add(subRow);
++
++        body.Children.Add(SectionLabel("2. 完整安装目录", topMargin: 16));
++        var pathRow = new Grid();
++        pathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
++        pathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
++        Grid.SetColumn(_pathBox, 0);
++        pathRow.Children.Add(_pathBox);
++        Grid.SetColumn(_browseBtn, 1);
++        pathRow.Children.Add(_browseBtn);
++        body.Children.Add(pathRow);
++        body.Children.Add(_errorText);
++
++        body.Children.Add(SectionLabel("3. 安装方式", topMargin: 16));
++        _modeSilent.Content = "静默安装到上面目录（推荐：自动安装，装完核验位置）";
++        _modeWizard.Content = "打开官方安装向导（安装包里自己确认目录，推荐给它选上面路径）";
++        body.Children.Add(_modeSilent);
++        body.Children.Add(_modeWizard);
++
++        _modeHint.Background = new SolidColorBrush(Color.FromRgb(0xF3, 0xF6, 0xFC));
++        var hintBorder = new Border
++        {
++            Background = new SolidColorBrush(Color.FromRgb(0xF0, 0xF5, 0xFF)),
++            BorderBrush = new SolidColorBrush(Color.FromRgb(0xD6, 0xE4, 0xFF)),
++            BorderThickness = new Thickness(1),
++            CornerRadius = new CornerRadius(10),
++            Padding = new Thickness(12, 10, 12, 10),
++            Margin = new Thickness(0, 12, 0, 0),
++            Child = _modeHint,
++        };
++        body.Children.Add(hintBorder);
++
++        var noteText = new TextBlock
++        {
++            Text = "说明：部分绿色软件、商店版（MSIX/Store）或自更新软件会忽略安装目录参数；安装完成后 Maxxing 会自动检查软件真实落盘位置。若发现没装到你选的目录，会在安装结果里如实提示。",
++            FontSize = 11.5,
++            TextWrapping = TextWrapping.Wrap,
++            Foreground = ResBrush("TextTertiaryBrush", "#8C959F"),
++            Margin = new Thickness(0, 10, 0, 0),
++            LineHeight = 18,
++        };
++        body.Children.Add(noteText);
++
++        card.Child = body;
++        Grid.SetRow(card, 1);
++        root.Children.Add(card);
++
++        var footer = new Grid { Margin = new Thickness(0, 16, 0, 0) };
++        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
++        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
++        var cancelBtn = new Button { Content = "取消", Padding = new Thickness(20, 9, 20, 9), Margin = new Thickness(0, 0, 10, 0), Cursor = System.Windows.Input.Cursors.Hand, IsCancel = true };
++        var okBtn = new Button { Content = "开始安装", Padding = new Thickness(24, 9, 24, 9), Cursor = System.Windows.Input.Cursors.Hand, IsDefault = true, FontWeight = FontWeights.SemiBold };
++        cancelBtn.Click += (_, _) => { DialogResult = false; Close(); };
++        okBtn.Click += (_, _) => Confirm();
++        var btnPanel = new StackPanel { Orientation = Orientation.Horizontal };
++        btnPanel.Children.Add(cancelBtn);
++        btnPanel.Children.Add(okBtn);
++        Grid.SetColumn(btnPanel, 1);
++        footer.Children.Add(btnPanel);
++        Grid.SetRow(footer, 2);
++        root.Children.Add(footer);
++
++        Content = root;
++    }
++
++    private static TextBlock SectionLabel(string text, double topMargin = 12) => new()
++    {
++        Text = text,
++        FontSize = 13,
++        FontWeight = FontWeights.SemiBold,
++        Margin = new Thickness(0, topMargin, 0, 8),
++    };
++
++    private static string SafeFolderName(string name)
++    {
++        foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
++        name = name.Replace('/', '_').Replace('\\', '_').Trim();
++        return string.IsNullOrWhiteSpace(name) ? "App" : name;
++    }
++
++    private bool _syncingSubDir;
++
++    private void PopulateDrives(bool keepSelection = false)
++    {
++        string? previous = keepSelection ? SelectedDriveRoot() : null;
++        _driveCombo.Items.Clear();
++        string sysRoot = Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\";
++        var fixedDrives = DriveInfo.GetDrives()
++            .Where(d => d.DriveType == DriveType.Fixed && d.IsReady)
++            .OrderBy(d => string.Equals(d.Name, sysRoot, StringComparison.OrdinalIgnoreCase) ? 1 : 0)
++            .ThenByDescending(d => SafeFreeBytes(d))
++            .ToList();
++
++        foreach (var d in fixedDrives)
++        {
++            string tag = string.Equals(d.Name, sysRoot, StringComparison.OrdinalIgnoreCase) ? "（系统盘）" : "（推荐）";
++            string label = $"{d.Name.TrimEnd('\\')} 盘 {tag}  可用 {FormatSize(SafeFreeBytes(d))} / 共 {FormatSize(d.TotalSize)}";
++            _driveCombo.Items.Add(new DriveChoice(d.Name, label, d));
++        }
++
++        int idx = 0;
++        if (previous != null)
++        {
++            for (int i = 0; i < _driveCombo.Items.Count; i++)
++                if (_driveCombo.Items[i] is DriveChoice dc && string.Equals(dc.DriveRoot, previous, StringComparison.OrdinalIgnoreCase)) { idx = i; break; }
++        }
++        _driveCombo.SelectedIndex = _driveCombo.Items.Count > 0 ? idx : -1;
++        OnDriveChanged();
++    }
++
++    private static long SafeFreeBytes(DriveInfo d)
++    {
++        try { return d.AvailableFreeSpace; } catch { return 0; }
++    }
++
++    private string SelectedDriveRoot()
++    {
++        if (_driveCombo.SelectedItem is DriveChoice dc) return dc.DriveRoot;
++        return Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\";
++    }
++
++    private void OnDriveChanged(bool keepManualLeaf = true)
++    {
++        string root = SelectedDriveRoot();
++        string leaf = _subDirBox.Text.Trim();
++        if (string.IsNullOrWhiteSpace(leaf)) leaf = SafeFolderName(_app.Name);
++        _pathBox.Text = Path.Combine(root, "Apps", leaf);
++        RefreshSpaceAndError();
++    }
++
++    private void RefreshSpaceAndError()
++    {
++        string path = _pathBox.Text.Trim();
++        try
++        {
++            string? root = Path.GetPathRoot(path);
++            if (!string.IsNullOrEmpty(root))
++            {
++                var di = new DriveInfo(root);
++                if (di.IsReady)
++                    _spaceInfo.Text = $"所选磁盘可用空间：{FormatSize(di.AvailableFreeSpace)}（总容量 {FormatSize(di.TotalSize)}）";
++            }
++        }
++        catch { }
++    }
++
++    private void RefreshModeHint()
++    {
++        bool silent = _modeSilent.IsChecked == true;
++        _modeHint.Text = silent
++            ? "静默安装：通过 winget 加 --location 参数直接装到你指定的目录（全程无需点下一步）。适合绝大多数安装包；个别软件若不支持该参数，Maxxing 会在安装后核对真实安装位置并告诉你实际装到了哪里。"
++            : "官方安装向导：使用 winget -i（交互模式）并预填 --location。安装窗口弹出后请你在「安装位置 / Destination Folder」一步核对或改成上方目录再点继续，适合对目录有强自定义需求或静默参数不兼容的软件。";
++    }
++
++    private void BrowseFolder()
++    {
++        string initial = _pathBox.Text.Trim();
++        string? root = null;
++        try { root = Path.GetPathRoot(initial); } catch { }
++        if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) root = SelectedDriveRoot();
++
++        using var dlg = new System.Windows.Forms.FolderBrowserDialog
++        {
++            Description = "选择「" + _app.Name + "」的安装目录",
++            SelectedPath = Directory.Exists(initial) ? initial : root,
++            ShowNewFolderButton = true,
++            UseDescriptionForTitle = true,
++        };
++        if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK)
++        {
++            string chosen = dlg.SelectedPath;
++            // 如果用户直接选了盘根目录，自动补一层子目录名，避免直接往盘根塞散文件
++            if (string.Equals(chosen.TrimEnd('\\') + "\\", Path.GetPathRoot(chosen), StringComparison.OrdinalIgnoreCase))
++                chosen = Path.Combine(chosen, "Apps", SafeFolderName(_subDirBox.Text.Trim()));
++            _pathBox.Text = chosen;
++            RefreshSpaceAndError();
++        }
++    }
++
++    private bool Confirm()
++    {
++        string raw = _pathBox.Text.Trim();
++        bool silent = _modeSilent.IsChecked == true;
++        if (!InstallLocationPlanner.TryValidateTargetDir(raw, out string normalized, out string error))
++        {
++            _errorText.Text = "目录不可用：" + error;
++            _errorText.Visibility = Visibility.Visible;
++            return false;
++        }
++        _errorText.Visibility = Visibility.Collapsed;
++        string sub = normalized;
++        try
++        {
++            string? r = Path.GetPathRoot(normalized);
++            if (!string.IsNullOrEmpty(r))
++            {
++                string rel = Path.GetRelativePath(r, normalized);
++                var parts = rel.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
++                if (parts.Length == 1 && parts[0].Equals("Apps", StringComparison.OrdinalIgnoreCase))
++                    sub = Path.Combine(normalized, SafeFolderName(_subDirBox.Text.Trim()));
++            }
++        }
++        catch { }
++
++        Plan = new InstallLocationPlan(sub, silent, _subDirBox.Text.Trim());
++        return true;
++    }
++
++    /// <summary>供自动化 UI 测试调用：填写目录并触发确认逻辑（不弹窗，返回是否通过校验并生成计划）。</summary>
++    public (bool ClosedWithPlan, Visibility ErrorVisibility, string ErrorText) TestConfirm(string dir, bool silent)
++    {
++        _pathBox.Text = dir;
++        _modeSilent.IsChecked = silent;
++        _modeWizard.IsChecked = !silent;
++        bool passed = Confirm();
++        return (passed, _errorText.Visibility, _errorText.Text);
++    }
++
++    private static string FormatSize(long bytes)
++    {
++        if (bytes <= 0) return "0 GB";
++        double gb = bytes / 1024d / 1024d / 1024d;
++        return gb >= 100 ? $"{gb:F0} GB" : $"{gb:F1} GB";
++    }
++}
++
++public sealed record InstallLocationPlan(string TargetDir, bool Silent, string FolderLabel);

@@ -1,0 +1,632 @@
+diff --git a/src/Maxxing/MainWindow.FreeTier.cs b/src/Maxxing/MainWindow.FreeTier.cs
+--- a/src/Maxxing/MainWindow.FreeTier.cs
++++ b/src/Maxxing/MainWindow.FreeTier.cs
+@@ -17,21 +17,24 @@
+         new() { Category = "AI 编程", Name = "Qoder（通义灵码国际版 / Qoder）", Badge = "免费额度 + 试用", Accent = "#6C5CE7", Url = "https://qoder.com/", Description = "阿里推出的 Agentic 编程平台，新用户注册赠送免费 Credits 与 Pro 试用期，日常有免费额度档。" },
+         new() { Category = "AI 编程", Name = "CodeBuddy（腾讯云代码助手）", Badge = "国内免费", Accent = "#0EA5E9", Url = "https://copilot.tencent.com/", Description = "腾讯云 AI 编程助手，个人版免费使用，支持 IDE 插件与 Craft 智能体编程。" },
+         new() { Category = "AI 编程", Name = "Trae（字节跳动）", Badge = "基础版免费", Accent = "#10B981", Url = "https://www.trae.ai/", Description = "字节跳动推出的 AI IDE，基础模型与 Builder 模式提供长期免费额度。" },
++        new() { Category = "AI 编程", Name = "Windsurf（原 Codeium）", Badge = "免费档", Accent = "#06B6D4", Url = "https://windsurf.com/", Description = "Agentic AI IDE，提供免费额度与 Tab 自动补全，支持多文件改写与终端联动。" },
++        new() { Category = "AI 编程", Name = "Cursor（Hobby 免费档）", Badge = "免费额度", Accent = "#18181B", Url = "https://www.cursor.com/", Description = "热门 AI 代码编辑器，Hobby 免费套餐每月提供基础 Tab 补全与有限的 Agent / 对话请求额度。" },
++        new() { Category = "AI 编程", Name = "GitHub Copilot Free", Badge = "免费额度", Accent = "#24292F", Url = "https://github.com/features/copilot/plans", Description = "GitHub 官方免费档：每月提供固定次数的补全与对话额度，适合轻量编程使用。" },
+ 
+         new() { Category = "AI 对话", Name = "DeepSeek（网页 / App 对话）", Badge = "免费使用", Accent = "#2563EB", Url = "https://chat.deepseek.com/", Description = "深度求索官方网页与手机 App 对话免费开放，支持深度思考与文件上传。" },
+         new() { Category = "AI 对话", Name = "腾讯元宝", Badge = "免费使用", Accent = "#0EA5E9", Url = "https://yuanbao.tencent.com/", Description = "腾讯 AI 助手，DeepSeek / 混元模型免费对话，支持公众号内容检索与文档解析。" },
+         new() { Category = "AI 对话", Name = "通义千问（网页版）", Badge = "免费使用", Accent = "#6366F1", Url = "https://www.tongyi.com/", Description = "阿里通义官方对话助手，网页与客户端基础对话、文档阅读、PPT 大纲等免费使用。" },
+         new() { Category = "AI 对话", Name = "Kimi 智能助手", Badge = "基础免费", Accent = "#111827", Url = "https://kimi.moonshot.cn/", Description = "月之暗面 Kimi 网页与客户端，基础长文本对话、文件解析免费使用（高峰期部分深度功能限免/排队）。" },
+         new() { Category = "AI 对话", Name = "豆包（网页版）", Badge = "免费使用", Accent = "#10B981", Url = "https://www.doubao.com/", Description = "字节跳动 AI 助手，日常对话、写作、画图、语音通话等基础功能免费开放。" },
++        new() { Category = "AI 对话", Name = "ChatGPT（免费版）", Badge = "免费额度", Accent = "#10A37F", Url = "https://chatgpt.com/", Description = "OpenAI 官方免费档，提供有限额度的高级模型对话与基础工具使用（有频率限制）。" },
++        new() { Category = "AI 对话", Name = "Claude（Free 计划）", Badge = "免费额度", Accent = "#D97757", Url = "https://claude.ai/", Description = "Anthropic 官方免费套餐，支持日常问答、写作与文档分析（有每 5 小时消息次数限制）。" },
++        new() { Category = "AI 对话", Name = "Google Gemini（免费版）", Badge = "免费使用", Accent = "#1A73E8", Url = "https://gemini.google.com/", Description = "Google Gemini 网页与 App 提供免费档对话、多模态理解与 Google 生态集成。" },
+ 
+         new() { Category = "模型 API 免费额度", Name = "硅基流动 SiliconFlow", Badge = "注册赠额 + 免费模型", Accent = "#8B5CF6", Url = "https://cloud.siliconflow.cn/", Description = "注册实名认证后赠送体验额度，平台长期提供多款 Qwen / DeepSeek 蒸馏等小参数模型的免费 API 调用。" },
+         new() { Category = "模型 API 免费额度", Name = "阿里云百炼（DashScope）", Badge = "新用户赠额", Accent = "#FF6A00", Url = "https://bailian.console.aliyun.com/", Description = "开通阿里云百炼后，主流通义千问及开源模型通常提供限时免费额度（以控制台为准）。" },
+         new() { Category = "模型 API 免费额度", Name = "智谱开放平台 BigModel", Badge = "免费模型 + 赠额", Accent = "#3B82F6", Url = "https://open.bigmodel.cn/", Description = "提供 GLM 系列免费模型接口与新人体验资源包，适合个人开发者调试接入。" },
++        new() { Category = "模型 API 免费额度", Name = "OpenRouter（免费模型）", Badge = "免费模型", Accent = "#64748B", Url = "https://openrouter.ai/models?q=free", Description = "模型聚合平台，标签为 :free 的模型可免费调用（通常有每日/每分钟限速）。" },
++        new() { Category = "模型 API 免费额度", Name = "Google AI Studio（Gemini API）", Badge = "免费层级", Accent = "#4285F4", Url = "https://aistudio.google.com/", Description = "Gemini 开发者 API 提供 Free Tier 免费层级（有 RPM/TPM 配额限制，部分模型不在免费层）。" },
+     };
+ 
+-    private List<Border>? _freeTierCardsCache;
+-    private TextBlock? _freeTierBannerText;
+-
+     private void InitFreeTierSection()
+     {
+         BuildFreeTierCards();
+-        UpdateFreeTierBannerText();
+     }
+ 
+     private void BuildFreeTierCards()
+@@ -39,22 +42,17 @@
+     {
+         if (FreeTierCardsHost == null) return;
+         FreeTierCardsHost.Children.Clear();
+-        _freeTierCardsCache = new List<Border>();
+         foreach (var item in FreeTierCatalog)
+         {
+-            var card = BuildFreeTierCard(item);
+-            _freeTierCardsCache.Add(card);
++            var card = BuildFreeTierCard(item);
+             FreeTierCardsHost.Children.Add(card);
+         }
+     }
+ 
+-    private void UpdateFreeTierBannerText()
+-    {
+-        if (_freeTierBannerText != null)
+-            _freeTierBannerText.Text = $"精选 {FreeTierCatalog.Count} 个正规渠道的免费额度 / 免费档（仅整理公开官方入口，不收集任何账号密码）";
+-    }
++    private void RefreshFreeTierCountText()
++    {
++        if (FreeTierCountText != null)
++            FreeTierCountText.Text = $"共收录 {FreeTierCatalog.Count} 个正规平台的官方免费额度 / 免费档入口（仅整理公开官方入口，不收集任何账号密码）";
++    }
+ 
+     private Border BuildFreeTierCard(FreeTierItem item)
+     {
+         var accentBrush = (Brush)new BrushConverter().ConvertFromString(item.Accent)!;
+         var softBg = (Brush)new BrushConverter().ConvertFromString(item.Accent + "18")!;
+@@ -84,18 +82,14 @@
+         };
+ 
+         var titleTb = new TextBlock { Text = item.Name, FontSize = 13.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Foreground = ResBrush("TextPrimaryBrush", "#1F2328") };
+-        DockPanel.SetDock(titleTb, Dock.Top);
+-        var badge = new Border
++        var nameLine = new StackPanel { Margin = new Thickness(0, 0, 0, 6) };
++        nameLine.Children.Add(titleTb);
++        var badge = new Border
+         {
+             Background = softBg,
+             CornerRadius = new CornerRadius(6),
+-            Padding = new Thickness(8, 2, 8, 2),
+-            HorizontalAlignment = HorizontalAlignment.Left,
+-            Margin = new Thickness(0, 6, 0, 8),
++            Padding = new Thickness(8, 3, 8, 3),
++            HorizontalAlignment = HorizontalAlignment.Left,
++            Margin = new Thickness(0, 0, 0, 10),
+             Child = new TextBlock { Text = item.Badge, FontSize = 11, FontWeight = FontWeights.Medium, Foreground = accentBrush }
+         };
+-        DockPanel.SetDock(badge, Dock.Top);
+-
+-        var dock = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+-        dock.Children.Add(badge);
+-        dock.Children.Add(titleTb);
+ 
+         var desc = new TextBlock { Text = item.Description, FontSize = 12, TextWrapping = TextWrapping.Wrap, LineHeight = 19, Foreground = ResBrush("TextSecondaryBrush", "#57606A"), Margin = new Thickness(0, 0, 0, 14) };
+         var openBtn = new Button
+@@ -114,7 +108,8 @@
+         };
+ 
+         var stack = new StackPanel();
+-        stack.Children.Add(dock);
++        stack.Children.Add(nameLine);
++        stack.Children.Add(badge);
+         stack.Children.Add(desc);
+         stack.Children.Add(openBtn);
+ 
+@@ -122,17 +117,22 @@
+         return border;
+     }
+ 
+-    private void FreeTierFilter_Changed(object sender, RoutedEventArgs e)
++    private void FreeTierPage_Loaded(object sender, RoutedEventArgs e)
+     {
+-        if (!IsLoaded || FreeTierCardsHost == null || _freeTierCardsCache == null) return;
+-        string cat = FreeTierAllRadio?.IsChecked == true ? "全部" :
+-                     FreeTierCodeRadio?.IsChecked == true ? "AI 编程" :
+-                     FreeTierChatRadio?.IsChecked == true ? "AI 对话" : "模型 API 免费额度";
+-        foreach (var card in _freeTierCardsCache)
++        RefreshFreeTierCountText();
++        ApplyFreeTierFilter();
++    }
++
++    private void FreeTierFilter_Changed(object sender, RoutedEventArgs e)
++    {
++        ApplyFreeTierFilter();
++    }
++
++    private void ApplyFreeTierFilter()
++    {
++        if (FreeTierCardsHost == null || FreeTierCardsHost.Children.Count == 0 || FreeTierAllRadio == null) return;
++        RefreshFreeTierCountText();
++        string cat = FreeTierAllRadio.IsChecked == true ? "全部" :
++                     FreeTierCodeRadio?.IsChecked == true ? "AI 编程" :
++                     FreeTierChatRadio?.IsChecked == true ? "AI 对话" : "模型 API 免费额度";
++        for (int i = 0; i < FreeTierCardsHost.Children.Count && i < FreeTierCatalog.Count; i++)
+         {
+-            int idx = _freeTierCardsCache.IndexOf(card);
+-            if (idx < 0 || idx >= FreeTierCatalog.Count) continue;
+-            card.Visibility = cat == "全部" || FreeTierCatalog[idx].Category == cat ? Visibility.Visible : Visibility.Collapsed;
++            if (FreeTierCardsHost.Children[i] is FrameworkElement card)
++                card.Visibility = cat == "全部" || FreeTierCatalog[i].Category == cat ? Visibility.Visible : Visibility.Collapsed;
+         }
+     }
+ }
+\ No newline at end of file
+diff --git a/src/Maxxing/MainWindow.Interactions.cs b/src/Maxxing/MainWindow.Interactions.cs
+--- a/src/Maxxing/MainWindow.Interactions.cs
++++ b/src/Maxxing/MainWindow.Interactions.cs
+@@ -14,6 +14,8 @@
+ using System.Windows.Media;
+ using System.Windows.Media.Animation;
+ using System.Windows.Media.Imaging;
++using System.Runtime.InteropServices;
++using System.Text;
+ using System.Windows.Threading;
+ using Maxxing.Models;
+ using Maxxing.Services;
+@@ -120,12 +122,6 @@
+     private void Window_KeyDown(object sender, KeyEventArgs e)
+     {
+         string? action = ShortcutActionFor(e.Key, Keyboard.Modifiers);
+-        if (action == "command")
+-        {
+-            e.Handled = true;
+-            ShowCommandPalette();
+-            return;
+-        }
+         if (action == "shortcuts")
+         {
+             e.Handled = true;
+@@ -163,11 +159,10 @@
+     public static string? ShortcutActionFor(Key key, ModifierKeys modifiers)
+     {
+         // Ctrl+Alt+数字 留给桌面布局全局热键（GlobalHotkeyService），不能抢占
+-        if ((modifiers & ModifierKeys.Alt) != 0 && key is >= Key.D0 and <= Key.D9)
+-            return null;
+-
+-        if (modifiers == ModifierKeys.Control && key == Key.K) return "command";
+-        if (modifiers == ModifierKeys.Control && key == Key.F) return "search";
++        if (modifiers == ModifierKeys.Control && (key == Key.K || (modifiers & ModifierKeys.Alt) != 0)) return null;
++        if ((modifiers & ModifierKeys.Alt) != 0 && key is >= Key.D0 and <= Key.D9) return null;
++
++        if (modifiers == ModifierKeys.Control && key == Key.F) return "search";
+         if (modifiers == ModifierKeys.Control && key == Key.T) return "PageTodo";
+         if (modifiers == ModifierKeys.Control && key == Key.L) return "PageLayout";
+         if (modifiers == ModifierKeys.Control && key == Key.U) return "PageUsage";
+@@ -195,11 +190,11 @@
+             new ShortcutItem { Keys = "Ctrl+6", Action = "软件推荐" },
+             new ShortcutItem { Keys = "Ctrl+7", Action = "解除占用" },
+             new ShortcutItem { Keys = "Ctrl+8", Action = "设置" },
++            new ShortcutItem { Keys = "AI额度白嫖榜", Action = "左侧边栏第一项直接点击" },
+             new ShortcutItem { Keys = "Ctrl+0", Action = "设置" },
+             new ShortcutItem { Keys = "Ctrl+F", Action = "聚焦当前页搜索框" },
+             new ShortcutItem { Keys = "Ctrl+T", Action = "打开待办记事" },
+             new ShortcutItem { Keys = "Ctrl+L", Action = "桌面布局" },
+-            new ShortcutItem { Keys = "Ctrl+U", Action = "使用时长统计" },
+-            new ShortcutItem { Keys = "Ctrl+K", Action = "快速指令面板" },
++            new ShortcutItem { Keys = "Ctrl+U", Action = "AI 额度 / 使用时长" },
+             new ShortcutItem { Keys = "F1", Action = "打开快捷键说明" },
+             new ShortcutItem { Keys = "F5", Action = "重新扫描更新 / 刷新当前页" },
+         };
+@@ -211,249 +206,10 @@
+     private System.Windows.Controls.TextBox? FocusedSearchBoxForPage(string page)
+     {
+         if (page == "updates") return UpdateSearchBox;
+-        if (page == "usage") return UsageSearchBox;
+-        return null;
+-    }
+-
+-    // ---------------- Ctrl+K 快速指令面板 ----------------
+-    private void ShowCommandPalette()
+-    {
+-        if (_commandPaletteOpen) return;
+-        _commandPaletteOpen = true;
+-
+-        var paletteWindow = new Window
+-        {
+-            Title = "快速指令",
+-            Owner = this,
+-            Width = 640,
+-            SizeToContent = SizeToContent.Height,
+-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+-            WindowStyle = WindowStyle.None,
+-            AllowsTransparency = true,
+-            Background = Brushes.Transparent,
+-            ResizeMode = ResizeMode.NoResize,
+-            ShowInTaskbar = false,
+-        };
+-
+-        var input = new TextBox
+-        {
+-            FontSize = 15,
+-            Padding = new Thickness(14, 11, 14, 11),
+-            BorderThickness = new Thickness(0),
+-            Background = Brushes.Transparent,
+-            Foreground = (Brush)FindResource("TextPrimaryBrush"),
+-            VerticalContentAlignment = VerticalAlignment.Center,
+-        };
+-        input.SetValue(TextBoxHelper.PlaceholderProperty, "输入功能名、拼音首字母或关键词，回车直接执行…");
+-
+-        var list = new ListBox
+-        {
+-            MaxHeight = 360,
+-            BorderThickness = new Thickness(0),
+-            Background = Brushes.Transparent,
+-            Margin = new Thickness(4, 4, 4, 4),
+-        };
+-        list.SetResourceReference(StyleProperty, "ModernListBox");
+-
+-        var commands = BuildPaletteCommands();
+-        List<PaletteCommand> visible = new();
+-
+-        void RebuildList()
+-        {
+-            string query = input.Text.Trim();
+-            visible = CommandSearch.Filter(commands, query, c => c.Title, c => c.Keywords)
+-                .Take(12)
+-                .ToList();
+-            list.Items.Clear();
+-            foreach (var cmd in visible)
+-            {
+-                var grid = new Grid { Margin = new Thickness(12, 9, 12, 9) };
+-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+-
+-                var icon = new TextBlock
+-                {
+-                    Text = cmd.Icon,
+-                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+-                    FontSize = 16,
+-                    VerticalAlignment = VerticalAlignment.Center,
+-                    Margin = new Thickness(0, 0, 12, 0),
+-                    Foreground = (Brush)FindResource("AccentBrush"),
+-                };
+-                var name = new TextBlock { Text = cmd.Title, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = (Brush)FindResource("TextPrimaryBrush"), TextTrimming = TextTrimming.CharacterEllipsis };
+-                var sub = new TextBlock { Text = cmd.Subtitle, FontSize = 11.5, Foreground = (Brush)FindResource("TextSecondaryBrush"), Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+-                var sp = new StackPanel();
+-                sp.Children.Add(name);
+-                sp.Children.Add(sub);
+-                Grid.SetColumn(sp, 1);
+-
+-                var arrow = new TextBlock { Text = "↵", FontSize = 13, Foreground = (Brush)FindResource("TextTertiaryBrush"), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+-                Grid.SetColumn(arrow, 2);
+-                grid.Children.Add(icon);
+-                grid.Children.Add(sp);
+-                grid.Children.Add(arrow);
+-                list.Items.Add(new ListBoxItem { Content = grid, Padding = new Thickness(4, 2, 4, 2), HorizontalContentAlignment = HorizontalAlignment.Stretch });
+-            }
+-            list.SelectedIndex = visible.Count > 0 ? 0 : -1;
+-        }
+-
+-        void ExecuteSelected()
+-        {
+-            int idx = list.SelectedIndex;
+-            if (idx < 0 || idx >= visible.Count) return;
+-            var cmd = visible[idx];
+-            paletteWindow.Close();
+-            try { cmd.Run(); } catch (Exception ex) { AppLog.Error("palette-run", ex); }
+-        }
+-
+-        input.TextChanged += (_, _) => RebuildList();
+-        input.PreviewKeyDown += (s, ev) =>
+-        {
+-            if (ev.Key == Key.Down)
+-            {
+-                ev.Handled = true;
+-                if (visible.Count > 0) list.SelectedIndex = (list.SelectedIndex + 1 + visible.Count) % visible.Count;
+-            }
+-            else if (ev.Key == Key.Up)
+-            {
+-                ev.Handled = true;
+-                if (visible.Count > 0) list.SelectedIndex = (list.SelectedIndex - 1 + visible.Count) % visible.Count;
+-            }
+-            else if (ev.Key == Key.Enter)
+-            {
+-                ev.Handled = true;
+-                ExecuteSelected();
+-            }
+-            else if (ev.Key == Key.Escape)
+-            {
+-                ev.Handled = true;
+-                paletteWindow.Close();
+-            }
+-        };
+-        list.MouseDoubleClick += (_, _) => ExecuteSelected();
+-        list.SelectionChanged += (_, _) => { };
+-
+-        var headerBorder = new Border
+-        {
+-            BorderBrush = (Brush)FindResource("BorderBrush"),
+-            BorderThickness = new Thickness(0, 0, 0, 1),
+-            Child = input,
+-        };
+-        var footer = new TextBlock
+-        {
+-            Text = "↑↓ 选择    Enter 执行    Esc 关闭",
+-            FontSize = 11,
+-            Foreground = (Brush)FindResource("TextTertiaryBrush"),
+-            Margin = new Thickness(18, 4, 18, 12),
+-        };
+-
+-        var stack = new StackPanel();
+-        stack.Children.Add(headerBorder);
+-        stack.Children.Add(list);
+-        stack.Children.Add(footer);
+-        var card = new Border
+-        {
+-            Background = (Brush)FindResource("SurfaceBrush"),
+-            CornerRadius = new CornerRadius(14),
+-            BorderBrush = (Brush)FindResource("BorderBrush"),
+-            BorderThickness = new Thickness(1),
+-            Effect = (System.Windows.Media.Effects.Effect)FindResource("CardShadow"),
+-            Child = stack,
+-        };
+-        paletteWindow.Content = card;
+-        paletteWindow.Deactivated += (_, _) => { if (_commandPaletteOpen) paletteWindow.Close(); };
+-        paletteWindow.Closed += (_, _) => _commandPaletteOpen = false;
+-
+-        RebuildList();
+-        paletteWindow.Show();
+-        paletteWindow.Activate();
+-        input.Focus();
+-        input.SelectAll();
+-    }
+-
+-    private List<PaletteCommand> BuildPaletteCommands()
+-    {
+-        var list = new List<PaletteCommand>
+-        {
+-            new("updates", "软件更新", "检查本机软件版本与可用更新", "\uE895", "update check scan 更新 检查 扫描", () => NavigateTo("updates")),
+-            new("freetier", "AI 免费额度 / 白嫖榜", "查看主流 AI 平台的免费额度与领取入口", "\uE8C7", "free ai quota 白嫖 免费 额度 福利", () => NavigateTo("freetier")),
+-            new("usage", "AI 额度与用量", "查看本机 AI 客户端会话与额度消耗", "\uE9D9", "ai token quota usage 额度 用量 消耗", () => NavigateTo("usage")),
+-            new("picks", "软件推荐", "浏览 Maxxing 精选推荐软件", "\uE734", "recommend picks apps 推荐 软件", () => NavigateTo("picks")),
+-            new("battery", "外设电量", "查看鼠标、键盘、耳机等外设剩余电量", "\uE83F", "battery mouse keyboard headset 电量 鼠标 键盘 耳机", () => NavigateTo("battery")),
+-            new("layout", "桌面布局备份与恢复", "保存当前桌面图标排布，随时还原", "\uE8B2", "desktop layout icons backup 布局 图标 桌面", () => NavigateTo("layout")),
+-            new("occupancy", "解除占用", "查找占用文件或文件夹的进程并结束", "\uE71E", "unlock handle occupancy file 占用 解锁 文件", () => NavigateTo("occupancy")),
+-            new("todo", "待办记事", "记录今天要做的事并打勾完成", "\uE762", "todo task note 待办 记事 任务", () => NavigateTo("todo")),
+-            new("duration", "使用时长统计", "统计应用与网站使用时长分布", "\uE769", "time duration screen 时长 统计 屏幕", () => NavigateTo("duration")),
+-            new("settings", "设置", "主题、开机启动、扫描来源等偏好", "\uE713", "settings preference theme 设置 主题 偏好", () => NavigateTo("settings")),
+-            new("shortcuts", "快捷键说明", "查看全部键盘快捷键", "\uE765", "shortcut hotkey key 快捷键 热键", ShowShortcutsDialog),
+-            new("rescan", "重新扫描更新", "立即扫描软件更新", "\uE72C", "rescan refresh update scan 扫描 刷新", () => { NavigateTo("updates"); _ = StartScanAsync(true); }),
+-            new("toggle-theme", _theme == AppTheme.Dark ? "切换为浅色模式" : "切换为深色模式", "切换界面明暗外观", "\uE706", "theme dark light 主题 深色 浅色", () => ToggleTheme_Click(this, new RoutedEventArgs())),
+-            new("hide-tray", "最小化到系统托盘", "把主窗口收进右下角托盘", "\uE8BB", "tray minimize hide 托盘 最小化", () => HideToTray()),
+-        };
+-        return list;
++        if (page == "usage") return UsageSearchBox;
++        return null;
+     }
+ 
+     private bool _commandPaletteOpen;
+ 
+-    private sealed record PaletteCommand(string Id, string Title, string Subtitle, string Icon, string Keywords, Action Run);
+-
+-    /// <summary>快速指令检索：支持中文子串、英文/拼音关键词子串、顺序子序列（如 "stg" 命中 "setting"）。</summary>
+-    public static class CommandSearch
+-    {
+-        public static List<T> Filter<T>(IEnumerable<T> items, string query, Func<T, string> titleSelector, Func<T, string> keywordsSelector)
+-        {
+-            string q = (query ?? "").Trim();
+-            if (q.Length == 0) return items.ToList();
+-            return items
+-                .Select(item => (item, score: Score(q, titleSelector(item) ?? "", keywordsSelector(item) ?? "")))
+-                .Where(x => x.score >= 0)
+-                .OrderByDescending(x => x.score)
+-                .Select(x => x.item)
+-                .ToList();
+-        }
+-
+-        public static int Score(string query, string title, string keywords)
+-        {
+-            string q = (query ?? "").Trim().ToLowerInvariant();
+-            if (q.Length == 0) return 0;
+-            string t = (title ?? "").ToLowerInvariant();
+-            string k = (keywords ?? "").ToLowerInvariant();
+-            int score = -1;
+-            if (t.StartsWith(q, StringComparison.Ordinal)) score = 100 - t.Length / 4;
+-            else if (t.Contains(q, StringComparison.Ordinal)) score = 70;
+-            else if (k.Contains(q, StringComparison.Ordinal)) score = 50;
+-            else if (IsSubsequence(q, t)) score = 30;
+-            else if (IsSubsequence(q, k)) score = 15;
+-            return score;
+-        }
+-
+-        private static bool IsSubsequence(string needle, string haystack)
+-        {
+-            int i = 0;
+-            foreach (char c in haystack)
+-            {
+-                if (i < needle.Length && needle[i] == c) i++;
+-            }
+-            return i == needle.Length;
+-        }
+-    }
+ 
+     // ---------------- 历史记录筛选 / 导出 ----------------
+     public sealed class HistoryFilterItem
+@@ -487,7 +243,8 @@
+             new() { Id = "settings", Title = "设置", Icon = "\uE713" },
+         };
+         // 只保留当前界面真实存在的页面（如某页未接入则自动隐藏入口，不留下点了没反应的入口）
+-        return all.Where(n => NavButtonForTag(n.Id) != null || n.Id is "todo" or "duration").ToList();
++        // AI额度白嫖榜已作为侧边栏第一位独立入口（tag=free-tier），直接保留
++        return all.Where(n => NavButtonForTag(n.Id) != null || n.Id is "todo" or "duration" or "free-tier").ToList();
+     }
+ 
+     private System.Windows.Controls.Button? NavButtonForTag(string tag)
+@@ -511,6 +268,7 @@
+     {
+         switch (tag)
+         {
++            case "free-tier": return PageFreeTier;
+             case "updates": return PageUpdates;
+             case "picks": return PagePicks;
+             case "usage": return PageUsage;
+@@ -527,6 +285,7 @@
+     {
+         switch (tag)
+         {
++            case "free-tier": return "AI额度白嫖榜";
+             case "updates": return "软件更新";
+             case "picks": return "软件推荐";
+             case "usage": return "AI 额度";
+@@ -551,16 +310,12 @@
+         {
+             var list = _lastScannedItems ?? new List<UpdateItem>();
+             ScanCountBadgeText.Text = list.Count.ToString();
++            UpdateScanCountBadgeStyle(list.Count, scanning: false);
+             return;
+         }
+         UpdateScanCountBadgeStyle(lastCount: -1, scanning: true);
+     }
+ 
+-    /// <summary>轻量同步扫描记录：仅统计当前网格可更新条目数量，供托盘菜单与测试核对。</summary>
+-    public int LastKnownUpdateCount => (_lastScannedItems ?? new List<UpdateItem>()).Count(x => x.IsSelectedForUpdate);
+-
+     private void UpdateScanCountBadgeStyle(int lastCount, bool scanning)
+     {
+         if (ScanCountBadgeText == null) return;
+         if (scanning) { ScanCountBadgeText.Text = "…"; return; }
+@@ -578,7 +333,8 @@
+ 
+     private void UpdateHistorySubtitle()
+     {
+-        if (HistoryCountText != null) HistoryCountText.Text = $"共 {_history.Count} 条记录";
++        if (HistoryCountText != null) HistoryCountText.Text = $"共 {_history.Count} 条记录（左侧图标为对应软件的本机图标）";
++        try { UpdateHistoryIconList(); } catch { }
+     }
+ 
+     // ---------------- 侧边栏悬停展开态辅助 ----------------
+@@ -628,6 +384,61 @@
+         if (label == null) return;
+         label.Text = baseText;
+     }
++
++    // ---------------- 更新记录左侧真实软件图标解析与缓存 ----------------
++    private readonly Dictionary<string, ImageSource?> _historyIconCache = new(StringComparer.OrdinalIgnoreCase);
++    private readonly Dictionary<string, string> _historyIconSourcePath = new(StringComparer.OrdinalIgnoreCase);
++
++    private ImageSource? ResolveHistoryAppIcon(HistoryEntry entry, out string iconPath)
++    {
++        iconPath = "";
++        if (entry == null) return null;
++        string key = (entry.AppId ?? "") + "|" + (entry.AppName ?? "");
++        string cacheKey = key + "|icon";
++        if (_historyIconCache.TryGetValue(cacheKey, out var cached))
++        {
++            _historyIconSourcePath.TryGetValue(cacheKey, out iconPath!);
++            return cached;
++        }
++
++        iconPath = HistoryIconResolver.ResolveIconPath(entry.AppId, entry.AppName) ?? "";
++        ImageSource? img = null;
++        try
++        {
++            if (iconPath.Length > 0 && File.Exists(iconPath))
++                img = HistoryIconResolver.LoadImageSource(iconPath, 32);
++        }
++        catch { }
++
++        _historyIconCache[cacheKey] = img;
++        _historyIconSourcePath[cacheKey] = iconPath;
++        return img;
++    }
++
++    private void UpdateHistoryIconList()
++    {
++        if (HistoryList == null) return;
++        foreach (var item in HistoryList.Items)
++        {
++            if (item is not HistoryEntry he) continue;
++            he.IconImage = ResolveHistoryAppIcon(he, out string path);
++            he.IconPathDisplay = path.Length > 0 ? path : "未找到对应软件图标（显示状态角标）";
++            he.HasIconImage = he.IconImage != null;
++        }
++        HistoryList.Items.Refresh();
++    }
++
++    /// <summary>供 --interactions-ui-test 检查更新记录真实图标绑定。</summary>
++    public int HistoryRealIconCountForTest()
++        => _history.Count(h => { var img = ResolveHistoryAppIcon(h, out _); return img != null; });
++
++    public void EnsureHistoryIconLoaded(HistoryEntry entry)
++    {
++        if (entry == null) return;
++        entry.IconImage = ResolveHistoryAppIcon(entry, out string path);
++        entry.IconPathDisplay = path.Length > 0 ? path : "未找到对应软件图标（显示状态角标）";
++        entry.HasIconImage = entry.IconImage != null;
++    }
++
++    /// <summary>悬停"判断标准"小按钮显示绿色版判定提示卡。</summary>
++    private void GreenJudgeHelp_MouseEnter(object sender, MouseEventArgs e)
++    {
++        if (GreenTipPopup != null) GreenTipPopup.IsOpen = true;
++    }
++
++    private void GreenJudgeHelp_MouseLeave(object sender, MouseEventArgs e)
++    {
++        // 延迟关闭，方便鼠标短暂移向提示卡查看
++        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
++        timer.Tick += (s, ev) =>
++        {
++            timer.Stop();
++            if (GreenTipPopup == null) return;
++            if (GreenTipPopup.Child is FrameworkElement tipChild && tipChild.IsMouseOver) return;
++            if (GreenJudgeHelpBtn != null && GreenJudgeHelpBtn.IsMouseOver) return;
++            GreenTipPopup.IsOpen = false;
++        };
++        timer.Start();
++    }
+ }
+\ No newline at end of file
+diff --git a/src/Maxxing/MainWindow.xaml b/src/Maxxing/MainWindow.xaml
+--- a/src/Maxxing/MainWindow.xaml
++++ b/src/Maxxing/MainWindow.xaml
+@@ -195,27 +195,40 @@
+                         <Grid>
+                             <Grid.ColumnDefinitions>
+                                 <ColumnDefinition Width="Auto"/>
+-                                <ColumnDefinition Width="*"/>
+-                                <ColumnDefinition Width="Auto"/>
+-                            </Grid.ColumnDefinitions>
+-                            <Border Grid.Column="0" Width="38" Height="38" CornerRadius="19" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Top" Margin="0,2,12,0">
+-                                <TextBlock Text="✓" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+-                            </Border>
+-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+-                                <TextBlock Text="{Binding AppName}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+-                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+-                                    <TextBlock Text="{Binding VersionDisplay}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+-                                    <TextBlock Text="  ·  " FontSize="11.5" Foreground="{DynamicResource TextTertiaryBrush}"/>
+-                                    <TextBlock Text="{Binding TimeDisplay}" FontSize="11.5" Foreground="{DynamicResource TextTertiaryBrush}"/>
+-                                </StackPanel>
+-                            </StackPanel>
+-                            <Border Grid.Column="2" VerticalAlignment="Top" Padding="8,3" CornerRadius="10" Background="{DynamicResource SurfaceMutedBrush}">
+-                                <TextBlock Text="{Binding Source}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+-                            </Border>
+-                        </Grid>
+-                    </DataTemplate>
+-                </ListBox.ItemTemplate>
+-            </ListBox>
++                                <ColumnDefinition Width="*"/>
++                                <ColumnDefinition Width="Auto"/>
++                            </Grid.ColumnDefinitions>
++                            <Grid Grid.Column="0" Width="40" Height="40" Margin="0,1,12,0" VerticalAlignment="Top">
++                                <Border Width="36" Height="36" CornerRadius="10" Background="{DynamicResource SurfaceMutedBrush}" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" HorizontalAlignment="Left" VerticalAlignment="Top">
++                                    <Grid>
++                                        <Image Source="{Binding IconImage}" Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
++                                    </Grid>
++                                </Border>
++                                <Border Width="18" Height="18" CornerRadius="9" Background="{Binding BadgeBrush}" HorizontalAlignment="Right" VerticalAlignment="Bottom" BorderBrush="{DynamicResource SurfaceBrush}" BorderThickness="2">
++                                    <TextBlock Text="{Binding BadgeText}" FontSize="10" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-1,0,0"/>
++                                </Border>
++                            </Grid>
++                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
++                                <TextBlock Text="{Binding AppName}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
++                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
++                                    <TextBlock Text="{Binding VersionDisplay}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
++                                    <TextBlock Text="  ·  " FontSize="11.5" Foreground="{DynamicResource TextTertiaryBrush}"/>
++                                    <TextBlock Text="{Binding TimeDisplay}" FontSize="11.5" Foreground="{DynamicResource TextTertiaryBrush}"/>
++                                </StackPanel>
++                            </StackPanel>
++                            <StackPanel Grid.Column="2" VerticalAlignment="Top" HorizontalAlignment="Right">
++                                <Border Padding="8,3" CornerRadius="10" Background="{DynamicResource SurfaceMutedBrush}" HorizontalAlignment="Right">
++                                    <TextBlock Text="{Binding Source}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
++                                </Border>
++                            </StackPanel>
++                        </Grid>
++                    </DataTemplate>
++                </ListBox.ItemTemplate>
++            </ListBox>
+         </Grid>
+     </UserControl>
+ </ResourceDictionary>
+*** End Patch
