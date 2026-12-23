@@ -50,9 +50,6 @@ jobs:
               with open("/tmp/full.patch", "wb") as f:
                   f.write(blob)
           
-              run("git apply --check --whitespace=nowarn /tmp/full.patch")
-              run("git apply --whitespace=nowarn /tmp/full.patch")
-          
               expected = {
                   "README.md": "a7b88bbe812209d713e14d1eb8afb1fd7dbaf40c",
                   "src/Maxxing/App.xaml.cs": "43be9d7d6c311cea1857e753fabc6593d53409b6",
@@ -69,8 +66,19 @@ jobs:
                   "src/Maxxing/Services/HistoryIconResolver.cs": "9b8a0ae6fc7406710f16744afafd727375668250",
                   "src/Maxxing/Services/InstallLocationPlanner.cs": "08918bcfb709fbc656c059b945fb10b0fb2278c3",
               }
+              for rel in expected:
+                  if os.path.exists(rel):
+                      raw = open(rel, 'rb').read()
+                      norm = raw.replace(b'\r\n', b'\n')
+                      if norm != raw:
+                          open(rel, 'wb').write(norm)
+                          print(f'normalized CRLF->LF: {rel}', flush=True)
+          
+              run("git apply --check --whitespace=nowarn /tmp/full.patch")
+              run("git apply --whitespace=nowarn /tmp/full.patch")
+          
               for rel, exp in expected.items():
-                  data = open(rel, "rb").read().replace(b"\r\n", b"\n")
+                  data = open(rel, "rb").read()
                   got = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
                   print(f"verify {rel}: {got} == {exp} -> {got == exp}", flush=True)
                   assert got == exp, f"{rel}: got {got} expected {exp}"
@@ -78,9 +86,10 @@ jobs:
               run("git add -A README.md src")
               run("git rm -r --quiet staging-patches staging-parts")
               run("rm -f release-v3320-error.log")
+              run("git add -A release-v3320-error.log")
               p = run("git diff --cached --name-only", check=False)
               staged = [x.strip() for x in p.stdout.splitlines() if x.strip()]
-              bad = [x for x in staged if not (x == "README.md" or x.startswith("src/") or x.startswith("staging-patches/") or x.startswith("staging-parts/"))]
+              bad = [x for x in staged if not (x == "README.md" or x.startswith("src/") or x.startswith("staging-patches/") or x.startswith("staging-parts/") or x == "release-v3320-error.log")]
               assert not bad, f"unexpected staged files: {bad}"
           
               run("git commit -m '更新 v3.3.20 源码与说明'")
