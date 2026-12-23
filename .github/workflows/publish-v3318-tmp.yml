@@ -8,7 +8,7 @@ permissions:
   contents: write
 concurrency:
   group: publish-v3318-tmp
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   publish:
     runs-on: windows-latest
@@ -39,11 +39,29 @@ jobs:
             throw
           }
           $zipPath = Join-Path $env:RUNNER_TEMP 'changes.zip'
-          Invoke-WebRequest -Uri 'https://aka.doubaocdn.com/s/HMiVfMAFsQ' -OutFile $zipPath -MaximumRedirection 10 -TimeoutSec 120
+          $url = 'https://filebin.net/mx3318171959/Maxxing-v3.3.18-overlay.zip'
           $expected = 'a88afa61261775b1ac4c06e2b7bd7b24e59e9da73ec45c87a48d25c227f838b3'
-          $actual = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLowerInvariant()
-          Write-Host "Downloaded zip size=$((Get-Item $zipPath).Length) sha256=$actual"
-          if ($actual -ne $expected) { throw "SHA256 mismatch: $actual" }
+          $okDl = $false
+          for ($attempt = 1; $attempt -le 5 -and -not $okDl; $attempt++) {
+            try {
+              $session = $null
+              if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+              Invoke-WebRequest -Uri $url -OutFile $zipPath -WebSession $session -SessionVariable session -MaximumRedirection 10 -TimeoutSec 45 -UserAgent 'curl/8.4.0'
+              if (!(Test-Path $zipPath)) { throw 'zip not written' }
+              $len = (Get-Item $zipPath).Length
+              $actual = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLowerInvariant()
+              Write-Host "Attempt $attempt downloaded size=$len sha256=$actual"
+              if ($len -eq 2683913 -and $actual -eq $expected) {
+                $okDl = $true
+              } else {
+                Start-Sleep -Seconds 2
+              }
+            } catch {
+              Write-Host "Attempt $attempt error: $($_.Exception.Message)"
+              Start-Sleep -Seconds 2
+            }
+          }
+          if (!$okDl) { throw 'Failed to download zip with matching SHA256 after 5 attempts' }
 
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
