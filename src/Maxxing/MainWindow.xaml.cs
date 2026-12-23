@@ -552,6 +552,7 @@ public partial class MainWindow : Window
         RestoreLastPage();
         ApplyResponsiveLayout(force: true);
         ShowNotScannedEmptyStates();
+        _ = RefreshLeftoversAsync();
         if (Storage.IsDevEdition)
         {
             // 开发版：界面与正常版一致，只在左下角多一个重置按钮；启动时不自动检测软件更新，由用户手动点「重新扫描」。
@@ -1494,6 +1495,223 @@ public partial class MainWindow : Window
             }
         }
         catch (Exception ex) { AppLog.Warn("保存扫描快照/对比失败：" + ex.Message); }
+
+        _ = RefreshLeftoversAsync();
+    }
+
+    // ==================== 旧版本残留（更新后新版装到别处、旧目录还留在硬盘上） ====================
+
+    private List<LeftoverItem> _leftovers = new();
+    private bool _leftoverRefreshing;
+
+    /// <summary>重新读 leftovers.json，校验目录还在不在，并到后台做“有没有被引用”的检查，最后刷新提示条。</summary>
+    private async Task RefreshLeftoversAsync()
+    {
+        if (_leftoverRefreshing) return;
+        _leftoverRefreshing = true;
+        try
+        {
+            var entries = Storage.LoadLeftovers();
+            var alive = entries.Where(e => !string.IsNullOrWhiteSpace(e.OldDir) && Directory.Exists(e.OldDir)).ToList();
+            if (alive.Count != entries.Count) Storage.SaveLeftovers(alive);
+            if (alive.Count == 0)
+            {
+                _leftovers = new List<LeftoverItem>();
+                if (ListLeftovers != null) ListLeftovers.ItemsSource = _leftovers;
+                UpdateLeftoverBannerUi();
+                return;
+            }
+
+            bool sizeChanged = false;
+            var items = await Task.Run(() =>
+            {
+                var list = new List<LeftoverItem>();
+                foreach (var e in alive)
+                {
+                    if (e.SizeBytes <= 0)
+                    {
+                        var (bytes, files, complete) = LeftoverService.MeasureDir(e.OldDir);
+                        e.SizeBytes = bytes; e.FileCount = files; e.SizeComplete = complete;
+                        sizeChanged = true;
+                    }
+                    var it = new LeftoverItem(e);
+                    try
+                    {
+                        var (inUse, reason) = LeftoverService.CheckInUse(e.OldDir);
+                        it.InUse = inUse;
+                        it.InUseReason = reason;
+                    }
+                    catch { }
+                    try { it.Icon = IconService.GetAppIcon(e.IconPath, e.OldDir, e.Name); } catch { }
+                    list.Add(it);
+                }
+                return list;
+            });
+            if (sizeChanged) Storage.SaveLeftovers(alive);
+
+            _leftovers = items;
+            if (ListLeftovers != null) ListLeftovers.ItemsSource = _leftovers;
+            UpdateLeftoverBannerUi();
+        }
+        catch (Exception ex) { AppLog.Warn("刷新旧版本残留列表失败：" + ex.Message); }
+        finally { _leftoverRefreshing = false; }
+    }
+
+    private void UpdateLeftoverBannerUi()
+    {
+        if (LeftoverBanner == null) return;
+        int n = _leftovers.Count;
+        LeftoverBanner.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (n == 0) return;
+        long total = _leftovers.Sum(i => i.Entry.SizeBytes);
+        string totalText = LeftoverService.FormatSize(total);
+        TxtLeftoverTitle.Text = n == 1
+            ? $"发现旧版本残留：{_leftovers[0].Name} 的旧版本还在硬盘上（{totalText}）"
+            : $"发现 {n} 项旧版本残留，共 {totalText}";
+        if (BtnLeftoverCleanAll != null) BtnLeftoverCleanAll.Visibility = n > 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RememberLeftover(LeftoverEntry entry)
+    {
+        try
+        {
+            var list = Storage.LoadLeftovers();
+            list.RemoveAll(x => string.Equals(LeftoverService.Norm(x.OldDir), LeftoverService.Norm(entry.OldDir), StringComparison.OrdinalIgnoreCase));
+            list.Insert(0, entry);
+            if (list.Count > 30) list = list.Take(30).ToList();
+            Storage.SaveLeftovers(list);
+        }
+        catch { }
+    }
+
+    private void LeftoverOpen_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || fe.DataContext is not LeftoverItem it) return;
+        try
+        {
+            if (Directory.Exists(it.OldDir))
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{it.OldDir}\"") { UseShellExecute = true });
+            else
+                ShowSnack("这个旧目录已经不在了", false);
+        }
+        catch (Exception ex) { AppDialog.Warn(this, "打开失败", ex.Message); }
+    }
+
+    private async void LeftoverClean_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || fe.DataContext is not LeftoverItem it) return;
+        if (it.Busy || it.InUse) return;
+
+        string msg = $"将把「{it.Name}」的旧版本目录整个移到回收站：\n\n{it.OldDir}\n（{it.SizeText}，{it.Entry.FileCount:N0} 个文件）\n\n" +
+                     "· 只会移到回收站，不会直接删除，误删可以从回收站还原；\n" +
+                     "· 如果有别的工具、脚本或配置写死了这个路径，它们可能会失效。\n\n确认清理吗？";
+        if (!AppDialog.Confirm(this, "清理旧版本残留", msg, "移到回收站", "取消", DialogTone.Warn)) return;
+        await CleanLeftoverCoreAsync(it);
+    }
+
+    private async void LeftoverCleanAll_Click(object sender, RoutedEventArgs e)
+    {
+        var targets = _leftovers.Where(i => !i.InUse && !i.Busy).ToList();
+        if (targets.Count == 0) return;
+        long total = targets.Sum(i => i.Entry.SizeBytes);
+        string dirs = string.Join("\n", targets.Select(i => "· " + i.OldDir));
+        string msg = $"将把以下 {targets.Count} 个旧目录移到回收站（共 {LeftoverService.FormatSize(total)}）：\n\n{dirs}\n\n" +
+                     "· 只会移到回收站，不会直接删除，误删可以还原；\n" +
+                     "· 如果有别的工具、脚本或配置写死了这些路径，它们可能会失效。\n\n确认清理吗？";
+        if (!AppDialog.Confirm(this, "清理全部旧版本残留", msg, "全部移到回收站", "取消", DialogTone.Warn)) return;
+
+        var cleaned = 0; var failed = new List<string>();
+        foreach (var it in targets)
+        {
+            var (ok, _) = await CleanLeftoverCoreAsync(it, confirm: false, silent: true);
+            if (ok) cleaned++; else failed.Add(it.Name);
+        }
+        if (cleaned > 0) ShowSnack($"已把 {cleaned} 个旧目录移到回收站");
+        if (failed.Count > 0) AppDialog.Warn(this, "部分没有清理成功", $"以下软件有文件被占用或清理失败，可以稍后单独处理：\n{string.Join("、", failed)}");
+    }
+
+    /// <summary>把一条旧版本残留移到回收站：先复查有没有被引用，成功后从 leftovers.json 移除。</summary>
+    private async Task<(bool ok, string error)> CleanLeftoverCoreAsync(LeftoverItem it, bool confirm = false, bool silent = false)
+    {
+        if (it.Busy) return (false, "正在处理");
+        if (it.InUse)
+        {
+            if (!silent) AppDialog.Warn(this, "暂不建议清理", $"「{it.Name}」的旧目录现在还被引用：{it.InUseReason}。\n\n先关掉相关程序或快捷方式指向，再回来清理更稳妥。");
+            return (false, it.InUseReason);
+        }
+
+        // 动手前再查一次：确认这期间没有进程起来、快捷方式没被改回去
+        try
+        {
+            var (inUse2, reason2) = await Task.Run(() => LeftoverService.CheckInUse(it.OldDir));
+            if (inUse2)
+            {
+                it.InUse = true;
+                it.InUseReason = reason2;
+                UpdateLeftoverBannerUi();
+                if (!silent) AppDialog.Warn(this, "暂不建议清理", $"「{it.Name}」的旧目录刚刚被检测到还在被使用：{reason2}。\n\n先处理掉占用再清理更稳妥。");
+                return (false, reason2);
+            }
+        }
+        catch { }
+
+        it.Busy = true;
+        bool ok; string err;
+        try
+        {
+            (ok, err) = await Task.Run(() =>
+            {
+                var r = LeftoverService.MoveDirectoryToRecycleBin(it.OldDir, out var e);
+                return (r, e);
+            });
+        }
+        finally { it.Busy = false; }
+
+        if (ok)
+        {
+            try
+            {
+                var list = Storage.LoadLeftovers();
+                list.RemoveAll(x => string.Equals(LeftoverService.Norm(x.OldDir), LeftoverService.Norm(it.OldDir), StringComparison.OrdinalIgnoreCase));
+                Storage.SaveLeftovers(list);
+            }
+            catch { }
+            _leftovers.Remove(it);
+            if (ListLeftovers != null)
+            {
+                ListLeftovers.ItemsSource = null;
+                ListLeftovers.ItemsSource = _leftovers;
+            }
+            UpdateLeftoverBannerUi();
+            AppLog.Info($"旧版本残留已移到回收站：{it.Name} {it.OldDir}（{it.SizeText}）");
+            if (!silent) ShowSnack($"已把「{it.Name}」的旧目录移到回收站（{it.SizeText}）");
+            return (true, "");
+        }
+
+        AppLog.Warn($"旧版本残留清理失败：{it.Name} {it.OldDir}：{err}");
+        if (!silent)
+            AppDialog.Warn(this, "没有清理成功", $"没能把 {it.OldDir} 移到回收站：\n{err}\n\n可能还有文件被占用。可以先关闭相关程序，或点「打开旧目录」手动处理。");
+        return (false, err);
+    }
+
+    private void LeftoverIgnore_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || fe.DataContext is not LeftoverItem it) return;
+        try
+        {
+            var list = Storage.LoadLeftovers();
+            list.RemoveAll(x => string.Equals(LeftoverService.Norm(x.OldDir), LeftoverService.Norm(it.OldDir), StringComparison.OrdinalIgnoreCase));
+            Storage.SaveLeftovers(list);
+        }
+        catch { }
+        _leftovers.Remove(it);
+        if (ListLeftovers != null)
+        {
+            ListLeftovers.ItemsSource = null;
+            ListLeftovers.ItemsSource = _leftovers;
+        }
+        UpdateLeftoverBannerUi();
+        ShowSnack($"已保留「{it.OldDir}」，之后不再提示");
     }
 
     /// <summary>把本次扫描和上次快照、以及上次扫描之后的成功更新记录做对比，生成一句人话解释。</summary>
@@ -1931,7 +2149,7 @@ public partial class MainWindow : Window
         StartRingSpin(UpdateRingRotate);
         StartShimmer(UpdateShimmerShift);
 
-        int ok = 0, fail = 0, canceled = 0, skipped = 0, idx = 0;
+        int ok = 0, fail = 0, canceled = 0, skipped = 0, idx = 0, leftoversFound = 0;
         var totalSw = Stopwatch.StartNew();
         for (int itemIndex = 0; itemIndex < items.Count; itemIndex++)
         {
@@ -1985,6 +2203,8 @@ public partial class MainWindow : Window
                     if (p.Percent.HasValue) _updateProgPercent = p.Percent.Value;
                 }
             };
+            // 升级前先记下它现在装在哪个目录，升级成功后用来判断旧版本目录有没有被留下
+            var oldDirs = LeftoverService.CaptureOldDirs(item);
             var (success, message, _) = await UpdateService.UpgradeAsync(item, line => Dispatcher.BeginInvoke(new Action(() =>
             {
                 int next = ClassifyUpdateStage(line, stage);
@@ -2004,6 +2224,21 @@ public partial class MainWindow : Window
                 item.UpdateMessage = $"✓ 已更新到 {item.AvailableVersion}";
                 stepView.SetSuccess($"{sw.Elapsed.TotalSeconds:0.0} 秒", $"已更新到 {item.AvailableVersion}");
                 ApplyUpdateStage(4);
+                try
+                {
+                    // 新版装到了别处、旧目录还留在硬盘上？记一条“旧版本残留”，完成后在可更新页顶部提示清理
+                    var leftover = await Task.Run(() => LeftoverService.DetectAfterUpgrade(item, oldDirs));
+                    if (leftover != null)
+                    {
+                        RememberLeftover(leftover);
+                        leftoversFound++;
+                        string sizeText = LeftoverService.FormatSize(leftover.SizeBytes);
+                        item.UpdateMessage = $"✓ 已更新到 {item.AvailableVersion} · 旧版本目录还留在 {leftover.OldDir}（{sizeText}）";
+                        stepView.SetSuccess($"{sw.Elapsed.TotalSeconds:0.0} 秒", $"已更新到 {item.AvailableVersion} · 旧版残留 {sizeText}");
+                        AppLog.Info($"旧版本残留：{item.Name} 旧目录 {leftover.OldDir}（{sizeText}），新版在 {leftover.NewDir}");
+                    }
+                }
+                catch { }
             }
             else if (wasCanceled)
             {
@@ -2069,7 +2304,7 @@ public partial class MainWindow : Window
             TxtUpdateTitle.Text = "更新完成";
             TxtUpdateSub.Text = items.Count == 1 ? $"{items[0].Name} 已更新到 {items[0].AvailableVersion}" : $"{ok} 项应用已更新到最新版本";
             TxtUpdatePhase.Text = "全部完成";
-            TxtUpdateState.Text = $"成功 {ok} 项 · 用时 {FormatDuration(totalSw.Elapsed)}";
+            TxtUpdateState.Text = $"成功 {ok} 项 · 用时 {FormatDuration(totalSw.Elapsed)}" + (leftoversFound > 0 ? $" · 发现 {leftoversFound} 项旧版本残留（点完成后查看）" : "");
             TxtUpdateState.Foreground = Brush("#0E8F63");
             if (TxtUpdateProgressDetail != null) TxtUpdateProgressDetail.Text = $"总用时 {FormatDuration(totalSw.Elapsed)}";
             BtnUpdateDone.Content = "完成并重新扫描";
@@ -2080,11 +2315,12 @@ public partial class MainWindow : Window
             TxtUpdateTitle.Text = ok > 0 ? "部分更新完成" : "更新未完成";
             TxtUpdateSub.Text = $"成功 {ok} 项 · 失败 {fail} 项";
             TxtUpdatePhase.Text = ok > 0 ? "部分完成" : "未完成";
-            TxtUpdateState.Text = anyLock ? "失败项可能被占用，可点「解除占用并重试」" : $"失败 {fail} 项，详情见更新记录";
+            TxtUpdateState.Text = (anyLock ? "失败项可能被占用，可点「解除占用并重试」" : $"失败 {fail} 项，详情见更新记录") + (leftoversFound > 0 ? $"；另有 {leftoversFound} 项旧版本残留，点完成后查看" : "");
             TxtUpdateState.Foreground = ok > 0 ? Brush("#B86E00") : Brush("#C93B48");
             if (TxtUpdateProgressDetail != null) TxtUpdateProgressDetail.Text = $"总用时 {FormatDuration(totalSw.Elapsed)}";
             BtnUpdateDone.Content = "完成";
         }
+        await RefreshLeftoversAsync();
         _isUpdating = false;
         try { _updateCts?.Dispose(); } catch { }
         _updateCts = null;
@@ -4760,6 +4996,62 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             CaptureRootTo(System.IO.Path.Combine(dir, stem + "-bottom" + ext));
         }
         return UsageTimeService.Aggregate(_timeFrom, _timeTo).Count > 0;
+    }
+
+    /// <summary>截图校验钩子（--leftover-ui-test）：可更新页 + 旧版本残留提示条 + 每张卡片的安装位置。</summary>
+    internal async Task<bool> CaptureLeftoverUiAsync(string outBase)
+    {
+        await WaitForAutoScanAsync();
+        await RescanAsync();
+        ShowPage(PageVerified);
+        if (NavVerified != null) NavVerified.IsChecked = true;
+        ApplyCaptureSize();
+
+        // 造一条演示用的“旧版本残留”，指向一个临时目录（截图完就删，不写进 leftovers.json）
+        string fakeDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "maxxing-leftover-ui-demo");
+        try
+        {
+            if (Directory.Exists(fakeDir)) Directory.Delete(fakeDir, true);
+            Directory.CreateDirectory(fakeDir);
+            File.WriteAllBytes(System.IO.Path.Combine(fakeDir, "app.bin"), new byte[65536]);
+            File.WriteAllBytes(System.IO.Path.Combine(fakeDir, "readme.txt"), new byte[512]);
+            var entry = new LeftoverEntry
+            {
+                Id = "Demo.App",
+                Name = "示例软件",
+                OldDir = fakeDir,
+                NewDir = @"C:\Users\me\AppData\Local\DemoApp\Application",
+                OldVersion = "2.39.22",
+                NewVersion = "2.41.16",
+                SizeBytes = 66048,
+                FileCount = 2,
+                SizeComplete = true,
+                DetectedAt = DateTime.Now,
+            };
+            var item = new LeftoverItem(entry);
+            var (inUse, reason) = await Task.Run(() => LeftoverService.CheckInUse(fakeDir));
+            item.InUse = inUse;
+            item.InUseReason = reason;
+            try { item.Icon = IconService.GetAppIcon(Environment.ProcessPath); } catch { }
+            _leftovers = new List<LeftoverItem> { item };
+            ListLeftovers.ItemsSource = _leftovers;
+            UpdateLeftoverBannerUi();
+        }
+        catch { }
+
+        await Task.Delay(450);
+        UpdateLayout();
+        CaptureRootTo(outBase);
+
+        try
+        {
+            _leftovers = new List<LeftoverItem>();
+            ListLeftovers.ItemsSource = _leftovers;
+            UpdateLeftoverBannerUi();
+            if (Directory.Exists(fakeDir)) Directory.Delete(fakeDir, true);
+        }
+        catch { }
+        return _verifiedAll.Count > 0;
     }
 
     private void CapturePicksTo(string path) => CaptureRootTo(path);

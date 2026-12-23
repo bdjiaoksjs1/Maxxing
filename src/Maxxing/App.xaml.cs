@@ -62,6 +62,12 @@ public partial class App : Application
             Shutdown(0);
             return;
         }
+        if (e.Args.Any(a => a == "--leftover-ui-test"))
+        {
+            await RunLeftoverUiTestAsync(e.Args);
+            Shutdown(0);
+            return;
+        }
         if (e.Args.Any(a => a == "--fix-arp"))
         {
             RunFixArp(e.Args);
@@ -1351,6 +1357,68 @@ public partial class App : Application
         var rhythmEmpty = TodoRhythm.TodayProgress(TodoData.CreateDefault(), rhythmNow);
         Check("待办今日进度：空数据不除零、不误报完成", rhythmEmpty.Total == 0 && rhythmEmpty.Fraction == 0 && !rhythmEmpty.AllDone);
 
+        // --- 旧版本残留（更新后新版装到别处、旧目录还留在硬盘上） ---
+        Check("残留：同一目录（大小写/末尾反斜杠不同）算同一处", LeftoverService.IsSameOrNested(@"e:\doubao\", @"E:\Doubao"));
+        Check("残留：父子目录算同一处", LeftoverService.IsSameOrNested(@"E:\Doubao", @"E:\Doubao\Application") && LeftoverService.IsSameOrNested(@"E:\Doubao\Application", @"E:\Doubao"));
+        Check("残留：不同盘符的目录不算同一处", !LeftoverService.IsSameOrNested(@"E:\Doubao", @"C:\Doubao"));
+        Check("残留：豆包 E:\\Doubao → %LOCALAPPDATA%\\Doubao\\Application 判为残留",
+            LeftoverService.PickLeftoverDir(new[] { @"E:\Doubao" }, new[] { @"C:\Users\me\AppData\Local\Doubao\Application" }) == @"E:\Doubao");
+        Check("残留：原地覆盖（同目录）不报残留",
+            LeftoverService.PickLeftoverDir(new[] { @"D:\Program Files\bilibili" }, new[] { @"D:\Program Files\bilibili" }) == "");
+        Check("残留：新版目录在旧目录下面不报残留",
+            LeftoverService.PickLeftoverDir(new[] { @"E:\Doubao" }, new[] { @"E:\Doubao\Application" }) == "");
+        Check("残留：新版目录定位不到时不乱判",
+            LeftoverService.PickLeftoverDir(new[] { @"E:\Doubao" }, Array.Empty<string>()) == "");
+        Check("残留：旧目录和所有新候选都不重合才报",
+            LeftoverService.PickLeftoverDir(new[] { @"C:\A\App", @"E:\App" }, new[] { @"C:\A\App", @"C:\B\App" }) == @"E:\App");
+        Check("残留：路径规范化去引号和末尾反斜杠", LeftoverService.Norm("\"E:\\Doubao\\\"") == @"E:\Doubao");
+        Check("残留：体积格式化", LeftoverService.FormatSize(1818800000) == "1.69 GB" && LeftoverService.FormatSize(5 * 1048576) == "5 MB" && LeftoverService.FormatSize(2048) == "2 KB");
+
+        string leftoverTmp = Path.Combine(Path.GetTempPath(), "maxxing-leftover-ut-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(leftoverTmp);
+            File.WriteAllBytes(Path.Combine(leftoverTmp, "a.bin"), new byte[1500]);
+            Directory.CreateDirectory(Path.Combine(leftoverTmp, "sub"));
+            File.WriteAllBytes(Path.Combine(leftoverTmp, "sub", "b.bin"), new byte[500]);
+            var (mb, mf, mcomplete) = LeftoverService.MeasureDir(leftoverTmp);
+            Check("残留：统计目录大小与文件数", mb == 2000 && mf == 2 && mcomplete, $"{mb} {mf} {mcomplete}");
+            var (inUse, _) = LeftoverService.CheckInUse(leftoverTmp);
+            Check("残留：没人引用的目录不算被占用", !inUse);
+            bool moved = LeftoverService.MoveDirectoryToRecycleBin(leftoverTmp, out string moveErr);
+            Check("残留：清理会把目录整个移到回收站", moved && !Directory.Exists(leftoverTmp), moveErr);
+
+            // 卸载登记里还写着这个目录时，应判为“还在被引用”，并且拒绝清理
+            Directory.CreateDirectory(leftoverTmp);
+            File.WriteAllText(Path.Combine(leftoverTmp, "keep.txt"), "x");
+            const string leftoverKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\MaxxingLeftoverUt";
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(leftoverKey))
+                {
+                    k!.SetValue("DisplayName", "MaxxingLeftoverUt");
+                    k.SetValue("InstallLocation", leftoverTmp);
+                    k.SetValue("DisplayVersion", "1.0.0");
+                }
+                var (inUse2, reason2) = LeftoverService.CheckInUse(leftoverTmp);
+                Check("残留：卸载登记还指向旧目录时判为被引用", inUse2 && reason2.Contains("MaxxingLeftoverUt"), reason2);
+                bool moved2 = LeftoverService.MoveDirectoryToRecycleBin(leftoverTmp, out _);
+                Check("残留：被引用时拒绝清理", !moved2 && Directory.Exists(leftoverTmp));
+            }
+            finally
+            {
+                try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(leftoverKey, false); } catch { }
+            }
+        }
+        catch (Exception lex)
+        {
+            Check("旧版本残留测试执行", false, lex.Message);
+        }
+        finally
+        {
+            try { if (Directory.Exists(leftoverTmp)) Directory.Delete(leftoverTmp, true); } catch { }
+        }
+
         try
         {
             File.WriteAllText(outPath, JsonSerializer.Serialize(new { total, passed, results }, new JsonSerializerOptions
@@ -1689,6 +1757,29 @@ public partial class App : Application
         {
             try { File.WriteAllText(outBase + ".error.txt", ex.ToString()); } catch { }
             Console.WriteLine("interactions-ui-test error: " + ex.Message);
+        }
+    }
+
+    private static async Task RunLeftoverUiTestAsync(string[] args)
+    {
+        string outBase = args.SkipWhile(a => a != "--out").Skip(1).FirstOrDefault()
+                         ?? Path.Combine(Path.GetTempPath(), "maxxing-leftover-ui.png");
+        try
+        {
+            var win = new MainWindow
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = 30, Top = 30, ShowActivated = false,
+            };
+            win.Show();
+            bool ok = await win.CaptureLeftoverUiAsync(outBase);
+            Console.WriteLine($"leftover-ui-test ok={ok} → {outBase}");
+            win.Close();
+        }
+        catch (Exception ex)
+        {
+            try { File.WriteAllText(outBase + ".error.txt", ex.ToString()); } catch { }
+            Console.WriteLine("leftover-ui-test error: " + ex.Message);
         }
     }
 

@@ -134,6 +134,11 @@
                                     <TextBlock Text="本机 = 清单 · 已拦截" FontSize="{DynamicResource FontSizeCaption}" FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}"/>
                                 </Border>
                             </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,7,0,0" ToolTip="{Binding LocationTip}">
+                                <TextBlock Text="&#xE8B7;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextQuaternaryBrush}" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                                <TextBlock Text="位置" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextQuaternaryBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="{Binding LocationLine}" FontSize="{DynamicResource FontSizeCaption}" FontFamily="Consolas, Microsoft YaHei UI" Foreground="{DynamicResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" MaxWidth="520"/>
+                            </StackPanel>
                         </StackPanel>
 
                         <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
@@ -200,6 +205,43 @@
                     <Setter TargetName="BadgeIcon" Property="Text" Value="&#xE733;"/>
                     <Setter TargetName="BadgeIcon" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
                     <Setter TargetName="BadgeText" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- ================= 旧版本残留卡片（更新后新版装到别处、旧目录还在时出现） ================= -->
+        <DataTemplate x:Key="LeftoverCardTemplate">
+            <Border Background="{DynamicResource WhiteBrush}" CornerRadius="{DynamicResource RadiusMd}" BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1" Padding="14,12" Margin="0,0,0,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="40"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Width="34" Height="34" CornerRadius="{DynamicResource RadiusMd}" Background="{DynamicResource FillHoverBrush}" VerticalAlignment="Center" HorizontalAlignment="Left">
+                        <Image Source="{Binding Icon}" Width="28" Height="28" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="4,0,12,0" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Name}" FontSize="{DynamicResource FontSizeTitle}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" MaxWidth="300" ToolTip="{Binding Name}"/>
+                            <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="{DynamicResource RadiusSm}" Padding="8,2" VerticalAlignment="Center" Margin="8,0,0,0">
+                                <TextBlock Text="{Binding SizeText}" FontSize="{DynamicResource FontSizeCaption}" FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}"/>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="{Binding OldDir}" FontFamily="Consolas, Microsoft YaHei UI" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" MaxWidth="600" HorizontalAlignment="Left" ToolTip="{Binding OldDir}"/>
+                        <TextBlock Text="{Binding DetailLine}" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" MaxWidth="600" HorizontalAlignment="Left" ToolTip="{Binding DetailLine}"/>
+                        <TextBlock x:Name="LeftoverCheckText" Text="{Binding CheckLine}" FontSize="{DynamicResource FontSizeCaption}" Foreground="{DynamicResource SuccessBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="打开旧目录" Style="{StaticResource SmallGhostButton}" Click="LeftoverOpen_Click" ToolTip="在资源管理器中打开这个旧版本目录（不会改动任何文件）"/>
+                        <Button Content="{Binding CleanButtonText}" Style="{StaticResource SmallGhostButton}" Click="LeftoverClean_Click" IsEnabled="{Binding CanClean}" Margin="6,0,0,0" ToolTip="把旧版本目录整个移到回收站（可以还原），不会直接永久删除"/>
+                        <Button Content="保留，不再提示" Style="{StaticResource SmallGhostButton}" Click="LeftoverIgnore_Click" Margin="6,0,0,0" ToolTip="什么都不改，只是把这条从旧版本残留提示里移除"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding InUse}" Value="True">
+                    <Setter TargetName="LeftoverCheckText" Property="Foreground" Value="{DynamicResource WarningBrush}"/>
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
@@ -1017,7 +1059,28 @@
 
                         <Grid Grid.Row="2">
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                <ItemsControl x:Name="ListVerified" Margin="30,0,22,24" ItemTemplate="{StaticResource UpdateCardTemplate}"/>
+                                <StackPanel>
+                                    <!-- 旧版本残留提示：更新后新版装到了别处、旧目录还留在硬盘上时显示 -->
+                                    <Border x:Name="LeftoverBanner" Visibility="Collapsed" Background="{DynamicResource WarningSoftBrush}" BorderBrush="#EFD8A6" BorderThickness="1" CornerRadius="{DynamicResource RadiusLg}" Padding="16,12" Margin="30,0,22,14">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="&#xE7BA;" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="{DynamicResource FontSizeSubtitle}" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Top" Margin="0,2,10,0"/>
+                                                <StackPanel Grid.Column="1">
+                                                    <TextBlock x:Name="TxtLeftoverTitle" Text="发现旧版本残留" FontSize="{DynamicResource FontSizeSubtitle}" FontWeight="SemiBold" Foreground="{DynamicResource WarningDeepBrush}" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="更新只是装上了新版本，旧版本目录没被安装器清掉。确认没用了，可以把旧目录移到回收站（能还原）。" FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource WarningDeepBrush}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                                </StackPanel>
+                                                <Button x:Name="BtnLeftoverCleanAll" Grid.Column="2" Content="全部移到回收站" Style="{StaticResource SmallGhostButton}" Click="LeftoverCleanAll_Click" VerticalAlignment="Top" Margin="12,0,0,0" Visibility="Collapsed" ToolTip="把下面所有没被引用的旧版本目录都移到回收站（可以还原）"/>
+                                            </Grid>
+                                            <ItemsControl x:Name="ListLeftovers" ItemTemplate="{StaticResource LeftoverCardTemplate}" Margin="0,10,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <ItemsControl x:Name="ListVerified" Margin="30,0,22,24" ItemTemplate="{StaticResource UpdateCardTemplate}"/>
+                                </StackPanel>
                             </ScrollViewer>
                             <StackPanel x:Name="EmptyVerified" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,70">
                                 <Border Width="84" Height="84" CornerRadius="42" Background="{DynamicResource SuccessSoftBrush}" HorizontalAlignment="Center">

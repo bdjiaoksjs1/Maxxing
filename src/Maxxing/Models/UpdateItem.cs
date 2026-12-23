@@ -101,6 +101,35 @@ public sealed class UpdateItem : INotifyPropertyChanged
     [JsonIgnore] public bool ShowConclusion => Status != VerifyStatus.Verified && Conclusion.Length > 0;
     [JsonIgnore] public bool CanIgnore => Status != VerifyStatus.Verified;
     [JsonIgnore] public bool HasLocation => !string.IsNullOrWhiteSpace(InstallDir) || (!string.IsNullOrWhiteSpace(FilePath) && System.IO.File.Exists(FilePath));
+    /// <summary>卡片上直接显示的安装位置：优先安装目录，其次主程序所在目录；都没有时给出说明。</summary>
+    [JsonIgnore] public string LocationLine
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(InstallDir)) return InstallDir;
+            if (!string.IsNullOrWhiteSpace(FilePath))
+            {
+                try
+                {
+                    var d = System.IO.Path.GetDirectoryName(FilePath);
+                    if (!string.IsNullOrWhiteSpace(d)) return d;
+                }
+                catch { }
+            }
+            return "未定位到安装目录";
+        }
+    }
+    [JsonIgnore] public string LocationTip
+    {
+        get
+        {
+            if (!HasLocation) return "这次扫描没能在本机磁盘上定位到它的安装目录，只看到 winget 报出的版本号。";
+            var s = $"安装位置：{LocationLine}";
+            if (!string.IsNullOrWhiteSpace(LocationMethod)) s += $"\n定位方式：{LocationMethod}";
+            if (!string.IsNullOrWhiteSpace(FilePath)) s += $"\n主程序：{FilePath}";
+            return s;
+        }
+    }
     [JsonIgnore] public bool ShowOpenLocation => Status != VerifyStatus.Verified && HasLocation;
     [JsonIgnore] public string InstalledVersionTip => string.IsNullOrEmpty(InstalledSource)
         ? $"实际安装版本 {InstalledVersion}"

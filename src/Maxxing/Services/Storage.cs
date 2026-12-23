@@ -151,6 +151,22 @@ public static class Storage
     private static string IgnoredUpdatesPath => Path.Combine(DataDir, "ignored-updates.json");
     private static string ExcludedPortablesPath => Path.Combine(DataDir, "excluded-portables.json");
     private static string PickPathsPath => Path.Combine(DataDir, "pick-paths.json");
+    private static string LeftoversPath => Path.Combine(DataDir, "leftovers.json");
+
+    public static List<LeftoverEntry> LoadLeftovers()
+    {
+        try
+        {
+            if (File.Exists(LeftoversPath)) return JsonSerializer.Deserialize<List<LeftoverEntry>>(File.ReadAllText(LeftoversPath)) ?? new List<LeftoverEntry>();
+        }
+        catch { }
+        return new List<LeftoverEntry>();
+    }
+
+    public static void SaveLeftovers(List<LeftoverEntry> list)
+    {
+        try { AtomicFile.WriteAllText(LeftoversPath, JsonSerializer.Serialize(list, Opt)); } catch { }
+    }
 
     public static AppSettings LoadSettings()
     {
