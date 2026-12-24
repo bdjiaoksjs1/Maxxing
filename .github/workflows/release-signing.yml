@@ -137,9 +137,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v') && env.SIGNPATH_API_TOKEN != ''
         uses: softprops/action-gh-release@v2
         with:
-          name: Maxxing v${{ steps.version.outputs.version }}（稳定版）
+          name: Maxxing v${{ steps.version.outputs.version }}
           body: |
-            Maxxing v${{ steps.version.outputs.version }} 稳定版（单文件、自包含）。
+            Maxxing v${{ steps.version.outputs.version }}（单文件、自包含）。
 
             Code signing policy: Free code signing provided by SignPath.io, certificate by SignPath Foundation.
             详见：https://github.com/bdjiaoksjs1/Maxxing#code-signing-policy
