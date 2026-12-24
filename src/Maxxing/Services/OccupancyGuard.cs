@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using Maxxing.Models;
 
 namespace Maxxing.Services;
@@ -16,7 +16,8 @@ public sealed class GuardHit
 /// </summary>
 public static class OccupancyGuard
 {
-    private static readonly Dictionary<string, DateTime> Cooldown = new(StringComparer.OrdinalIgnoreCase);
+    // 跨线程（UI 点击忽略/后台定时扫描）共享，使用 ConcurrentDictionary 消除普通 Dictionary 无锁并发读写导致的桶损坏/死循环风险
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> Cooldown = new(StringComparer.OrdinalIgnoreCase);
 
     public static async Task<GuardHit?> ScanAsync(IReadOnlyList<string> paths, CancellationToken ct = default)
     {
@@ -46,6 +47,6 @@ public static class OccupancyGuard
         return null;
     }
 
-    public static void Forget(string path) => Cooldown.Remove(path);
+    public static void Forget(string path) => Cooldown.TryRemove(path, out _);
     public static void ForgetAll() => Cooldown.Clear();
 }

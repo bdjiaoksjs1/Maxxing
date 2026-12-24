@@ -51,7 +51,11 @@ public static class PortableDetector
 
     private sealed class ScanContext
     {
-        public List<string> ArpDirs = new();
+        public List<string> ArpDirs = new();           // 有效传统安装的目录（非盘根）
+        public List<string> MsiInstallDirs = new();    // 本机 MSI 产品 InstallLocation（非盘根）
+        public List<RegEntry> ValidRegEntries = new(); // 有效安装登记（非僵尸）
+        public HashSet<string> InstalledIdentityKeys = new(StringComparer.OrdinalIgnoreCase);
+        public AdobeInstallIndex? Adobe;
         public HashSet<string> ArpNames = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, List<string>> ArpNameDirs = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, List<(string Version, bool Msi)>> ArpNameVersions = new(StringComparer.OrdinalIgnoreCase);
@@ -180,7 +184,7 @@ public static class PortableDetector
                 ct.ThrowIfCancellationRequested();
                 try
                 {
-                    var f = p.MainModule?.FileName;
+                    var f = OccupancyService.GetProcessPath(p.Id);
                     if (!string.IsNullOrEmpty(f) && f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(f))
                     {
                         if (IsBadCandidateExe(f)) continue;
@@ -272,36 +276,81 @@ public static class PortableDetector
             .ToList();
     }
 
+    private static void AddIdentityKey(ScanContext ctx, string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return;
+        string k = RegistryService.NormalizeIdentity(raw);
+        if (k.Length >= 3) ctx.InstalledIdentityKeys.Add(k);
+    }
+
+    private static void AddArpDirHint(ScanContext ctx, string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return;
+        string clean = raw.Trim().Trim('"');
+        if (clean.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            try { clean = Path.GetDirectoryName(clean) ?? ""; } catch { }
+        }
+        try
+        {
+            string full = Path.GetFullPath(clean).TrimEnd('\\');
+            if (full.Length <= 3) return; // 盘根绝不用作子树覆盖（CC Switch 的 D:\ 由盘根直属文件规则精确处理）
+            if (RegistryService.IsSystemLikeOrCacheDir(full)) return;
+            foreach (var one in new[] { full, PortableRules.ResolveRealPath(full) })
+            {
+                if (one.Length > 3 && !ctx.ArpDirs.Contains(one, StringComparer.OrdinalIgnoreCase))
+                    ctx.ArpDirs.Add(one);
+            }
+        }
+        catch { }
+    }
+
     private static ScanContext BuildContext(IReadOnlyList<RegEntry> regEntries, IReadOnlyList<WingetRow>? wingetRows)
     {
-        var ctx = new ScanContext();
+        var ctx = new ScanContext
+        {
+            Adobe = AdobeInstallIndex.Load(),
+        };
+
         foreach (var e in regEntries)
         {
             var n = PortableRules.NormName(e.DisplayName);
             if (n.Length >= 2) ctx.ArpNames.Add(n);
-            if (n.Length >= 2 && !string.IsNullOrWhiteSpace(e.DisplayVersion))
+
+            // 只有“有效安装登记”（卸载器真实存在 / MSI 产品确实在本机 MSI 库 / winget portable）才产生安装目录排除效力。
+            // 卸载器和安装目录都已消失的僵尸 ARP（如 KeyShot 2025）不再误伤绿色目录。
+            if (!e.HasValidInstallRegistration) continue;
+            ctx.ValidRegEntries.Add(e);
+
+            AddArpDirHint(ctx, e.InstallLocation);
+            foreach (var h in e.LocationHints) AddArpDirHint(ctx, h);
+
+            // winget portable 包也归 winget 管，不作为“无安装记录绿色软件”重复展示
+            if (e.IsTraditionalInstalled)
             {
-                bool isMsi = e.UninstallString.Contains("MsiExec", StringComparison.OrdinalIgnoreCase)
-                    || Regex.IsMatch(e.ProductCode ?? "", @"^\{[0-9A-Fa-f\-]{36}\}$");
-                if (!ctx.ArpNameVersions.TryGetValue(n, out var vlist)) ctx.ArpNameVersions[n] = vlist = new List<(string, bool)>();
-                if (!vlist.Any(v => v.Msi == isMsi && PortableRules.VersionEquals(v.Version, e.DisplayVersion)))
-                    vlist.Add((e.DisplayVersion.Trim(), isMsi));
+                AddIdentityKey(ctx, e.DisplayName);
+                if (!Regex.IsMatch(e.SubName, @"^\{[0-9A-Fa-f\-]{36}\}$")) AddIdentityKey(ctx, e.SubName); // 如 KeyShot、JianyingPro 子键代号
             }
-            foreach (var raw in new[] { e.InstallLocation, e.UninstallString, e.DisplayIcon })
+        }
+
+        // MSI 产品库本身也作为权威事实源：补全卸载表被清理或显示名缺失的 MSI 安装位置与身份
+        foreach (var mi in MsiProductIndex.EnumerateAll())
+        {
+            AddArpDirHint(ctx, mi.Location);
+            if (!string.IsNullOrWhiteSpace(mi.Location))
             {
-                var p = ExtractDir(raw);
-                if (p.Length <= 3) continue;
-                var real = PortableRules.ResolveRealPath(p);
-                foreach (var one in new[] { p, real }.Distinct(StringComparer.OrdinalIgnoreCase))
+                foreach (var msiDir in new[] { mi.Location, PortableRules.ResolveRealPath(mi.Location) })
                 {
-                    ctx.ArpDirs.Add(one);
-                    if (n.Length >= 2)
+                    try
                     {
-                        if (!ctx.ArpNameDirs.TryGetValue(n, out var list)) ctx.ArpNameDirs[n] = list = new List<string>();
-                        if (!list.Contains(one, StringComparer.OrdinalIgnoreCase)) list.Add(one);
+                        string full = Path.GetFullPath(msiDir).TrimEnd('\\');
+                        if (full.Length > 3 && Directory.Exists(full) && !ctx.MsiInstallDirs.Contains(full, StringComparer.OrdinalIgnoreCase))
+                            ctx.MsiInstallDirs.Add(full);
                     }
+                    catch { }
                 }
             }
+            AddIdentityKey(ctx, mi.Name);
         }
         if (wingetRows != null)
         {
@@ -592,6 +641,8 @@ public static class PortableDetector
         if (string.IsNullOrWhiteSpace(path)) return true;
         var name = Path.GetFileName(path);
         if (name.StartsWith("._")) return true;
+        if (PortableRules.IsNativeHostExeName(name)) return true;
+        if (PortableRules.IsHiddenRuntimeDirPath(Path.GetDirectoryName(path))) return true;
         if (!PortableRules.IsBadExeName(name)) return false;
         // Geek Uninstaller、HiBit Uninstaller 这类“卸载工具本身”也是用户会随身带的绿色软件；
         // 只对 exe 名里明确是卸载器的文件开例外，真正的 unins000.exe / uninstall.exe 仍会被排除。
@@ -807,7 +858,16 @@ public static class PortableDetector
         if (!d.AllowUserProfile && PortableRules.IsSystemLikeDir(dir)) return null;
         if (IsBlockedDataPath(ctx, dir, d.AllowUserProfile)) return null;
         if (d.AllowUserProfile && IsCoreSystemDir(dir)) return null;
-        if (PortableRules.DirCoveredBy(dir, ctx.ArpDirs)) return null;
+
+        // ① Adobe 官方安装数据库（HDPIM）核验：Photoshop / Illustrator 等官方安装版目录内本就不放卸载 exe，
+        //    它们在 hdpim.db 里明确登记了 InstallDir，绝不能因“目录无卸载器”误判为绿色版。
+        if (ctx.Adobe != null && ctx.Adobe.IsOfficialInstallPath(dir)) return null;
+
+        // ② 有效卸载注册表 / MSI 安装目录归属（单向子树包含，僵尸 ARP 与盘根不作覆盖）
+        if (PortableRules.DirCoveredBy(dir, ctx.ArpDirs) || PortableRules.DirCoveredBy(dir, ctx.MsiInstallDirs)) return null;
+
+        // ③ 本地真实卸载器证据（对齐 BCUninstaller UninstallerSearcher）：目录自带卸载程序即为安装版或安装残留
+        if (HasUninstaller(dir, depth1: true)) return null;
 
         // 安装 / 更新留下的暂存目录不是绿色版
         try
@@ -817,22 +877,24 @@ public static class PortableDetector
         }
         catch { }
 
-        // 祖先目录被卸载注册表指向，或带卸载程序，说明这是某个已安装软件的子目录。
+        // 祖先目录归属：被有效 ARP/MSI 安装目录覆盖、或直系父级软件目录自带卸载器（排除通用容器目录如 Tools/Downloads/Desktop）。
         try
         {
             var parent = Directory.GetParent(dir);
             while (parent != null && parent.Parent != null)
             {
                 var p = parent.FullName;
-                if (PortableRules.DirCoveredBy(p, ctx.ArpDirs) || HasUninstaller(p, depth1: false)) return null;
+                if (PortableRules.DirCoveredBy(p, ctx.ArpDirs) || PortableRules.DirCoveredBy(p, ctx.MsiInstallDirs)) return null;
+                string pn = parent.Name;
+                bool genericContainer = ContainerNames.Contains(pn) || pn.Equals("Desktop", StringComparison.OrdinalIgnoreCase)
+                    || pn.Equals("Downloads", StringComparison.OrdinalIgnoreCase) || pn.Equals("桌面", StringComparison.OrdinalIgnoreCase);
+                if (!genericContainer && HasUninstaller(p, depth1: false)) return null;
                 parent = parent.Parent;
             }
         }
         catch { }
         if (d.TopDir.Length > 0 && !string.Equals(d.TopDir, dir, StringComparison.OrdinalIgnoreCase)
             && PortableRules.DirCoveredBy(d.TopDir, ctx.ArpDirs)) return null;
-        // 目录自带卸载程序：按安装版处理（即使卸载注册表里刚好缺了这一项）。
-        if (HasUninstaller(dir, depth1: true)) return null;
 
         var allExes = EnumerateExes(dir);
         bool hadDirectExes = allExes.Count > 0;
@@ -860,7 +922,7 @@ public static class PortableDetector
         foreach (var f in allExes) candidates.Add((f, false));
         try
         {
-            bool topHasMain = allExes.Any(f => f.Length >= 200 * 1024 && !IsBadCandidateExe(f.FullName) && !PortableRules.IsLauncherName(f.Name));
+            bool topHasMain = allExes.Any(f => f.Length >= 200 * 1024 && !IsBadCandidateExe(f.FullName) && !PortableRules.IsLauncherStub(f.Name, f.Length));
             if (d.PreferredExe != null && File.Exists(d.PreferredExe) && !candidates.Any(c => c.File.FullName.Equals(d.PreferredExe, StringComparison.OrdinalIgnoreCase)))
                 candidates.Add((new FileInfo(d.PreferredExe), false));
             if (!topHasMain)
@@ -916,8 +978,7 @@ public static class PortableDetector
         var productName = (bvi.ProductName ?? "").Trim();
         var fileDesc = (bvi.FileDescription ?? "").Trim();
         var company = (bvi.CompanyName ?? "").Trim();
-        string version = VersionMath.SanitizeVersion(bvi.FileVersion);
-        if (!VersionMath.LooksLikeVersion(version)) version = VersionMath.SanitizeVersion(bvi.ProductVersion);
+        string version = ReadBestVersionString(bvi);
         if (!VersionMath.LooksLikeVersion(version))
             version = VersionMath.ParseVersionFolderName(Path.GetFileName(dir.TrimEnd('\\')));
         if (!VersionMath.LooksLikeVersion(version))
@@ -929,30 +990,20 @@ public static class PortableDetector
         long size = ComputeDirSizeBounded(dir, 3500, 250);
 
         var ev = new List<string>();
-        bool nameRegistered = false;
-        foreach (var t in new[] { productName, fileDesc, Path.GetFileNameWithoutExtension(best.Name), Path.GetFileName(dir), Path.GetFileName(Path.GetDirectoryName(dir) ?? "") }
-                     .Where(t => !string.IsNullOrWhiteSpace(t)))
-        {
-            var n = PortableRules.NormName(t);
-            if (n.Length < 2) continue;
-            if (ctx.ArpNameVersions.TryGetValue(n, out var vers)
-                && vers.Any(v => v.Msi && PortableRules.VersionEquals(v.Version, version)))
-                return null;
-            if (ctx.ArpNameDirs.TryGetValue(n, out var dirs) && dirs.Count > 0)
-            {
-                if (dirs.Any(p => PortableRules.DirCoveredBy(dir, new[] { p }))) return null;
-                var installedDir = dirs.FirstOrDefault(p => Directory.Exists(p));
-                if (installedDir != null && topDirsCount == 0 && topFilesCount <= 2) return null;
-                nameRegistered = true;
-            }
-            if (ctx.WingetNames.Contains(n)) nameRegistered = true;
-        }
-        // 主程序靠快捷方式/使用记录定向找到、目录本身没有顶层 exe 时，如果同名软件已经由卸载注册表登记在别处，
-        // 就把它当作安装版的深层运行目录（例如 Epic Games Launcher 的 Portal），不再当绿色版。
-        if (nameRegistered && !hadDirectExes && !d.AllowUserProfile) return null;
-        if (nameRegistered && !d.AllowUserProfile && PortableRules.IsStandardInstallDir(dir)) return null;
 
-        ev.Add("Windows 卸载注册表里没有指向这个目录的安装记录。");
+        // ④ 安装包存放/下载残留目录识别（如 E:\Keyshot 2023 同时放着 1.49GB 官方安装包 keyshot_win64_...exe 和安装教程）
+        bool isPortableApps = PortableRules.HasPortableAppsStructure(dir);
+        if (!isPortableApps && DirectoryContainsInstallerPackage(dir)) return null;
+
+        // ⑤ 同名软件在本机已有有效正式安装 / MSI 产品时，按“没有安装记录的便携软件”口径不重复列入绿色版，
+        //    避免同一软件同时出现在「绿色版」与「可更新」两页（如 D 盘剪映 6.0 绿色包与 C 盘剪映 8.9 正式版撞名）。
+        //    身份键严格相等（保留 7 等独立数字、去版本号），Figma 不会与 Figma Agent 误撞，无正式安装的 FigmaPortable 正常保留。
+        if (HasSameNameInstalledProduct(ctx, name, productName, fileDesc,
+                Path.GetFileNameWithoutExtension(best.Name),
+                d.PreferredExe != null ? Path.GetFileNameWithoutExtension(d.PreferredExe) : ""))
+            return null;
+
+        ev.Add("Windows 卸载注册表与 MSI 产品库均没有指向这个目录的有效安装记录，且同名软件无正式安装。");
         ev.Add("程序目录里没有卸载程序，且不在 Program Files、Windows、AppData 等标准安装位置。");
         ev.Add($"主程序 {best.Name} · 产品名 {(productName.Length > 0 ? productName : "—")} · 文件版本 {(version.Length > 0 ? version : "未知")}" + (company.Length > 0 ? $" · 发布者 {company}" : ""));
         if (bestNested) ev.Add($"主程序位于子目录 {Path.GetRelativePath(dir, best.FullName)}，顶层是启动器或二进制子目录。");
@@ -986,6 +1037,28 @@ public static class PortableDetector
     {
         var dir = Path.GetDirectoryName(f.FullName) ?? "";
         if (dir.TrimEnd('\\').Length > 3 && (IsBlockedDataPath(ctx, dir) || PortableRules.IsSystemLikeDir(dir))) return null;
+
+        // 散文件也必须核验有效 ARP / MSI 归属：例如 CC Switch 装在 D:\ 盘根（cc-switch.exe 是 D:\ 直属文件，
+        // ARP WindowsInstaller=1、MSI 产品库也有），不能因为它不在子目录里或目录名是盘根就当绿色单文件。
+        foreach (var e in ctx.ValidRegEntries)
+        {
+            if (PortableRules.IsInsideDir(f.FullName, e.InstallLocation)
+                || PortableRules.IsInsideDir(f.FullName, e.MsiInstallLocation)
+                || PortableRules.IsDirectlyUnderDriveRoot(f.FullName, e.InstallLocation)
+                || PortableRules.IsDirectlyUnderDriveRoot(f.FullName, e.MsiInstallLocation))
+                return null;
+
+            if (e.IsTraditionalInstalled && !string.IsNullOrWhiteSpace(e.InstallLocation))
+            {
+                string? locDir = e.InstallLocation.TrimEnd('\\');
+                if (locDir.Equals(dir, StringComparison.OrdinalIgnoreCase)) return null;
+            }
+        }
+
+        if (ctx.Adobe != null && ctx.Adobe.IsOfficialInstallPath(dir)) return null;
+        // 所在目录顶层有卸载器（哪怕卸载器名字和本文件不同），说明是安装目录里抽出的文件，不算独立绿色工具
+        if (HasUninstaller(dir, depth1: false)) return null;
+
         var vi = FileVersionInfo.GetVersionInfo(f.FullName);
         var product = (vi.ProductName ?? "").Trim();
         var desc = (vi.FileDescription ?? "").Trim();
@@ -995,18 +1068,29 @@ public static class PortableDetector
         if (product.Length > 0 && PortableRules.IsBadProductName(product) && !tool) return null;
         if (product.Length == 0 && desc.Length > 0 && PortableRules.IsBadProductName(desc) && !tool) return null;
         if (f.Length < 200 * 1024) return null;
-        string version = VersionMath.SanitizeVersion(vi.FileVersion);
-        if (!VersionMath.LooksLikeVersion(version)) version = VersionMath.SanitizeVersion(vi.ProductVersion);
-        if (!VersionMath.LooksLikeVersion(version)) version = VersionMath.ParseVersionFolderName(Path.GetFileNameWithoutExtension(f.Name));
+
+        // 单文件身份与有效 MSI / 传统 ARP 的 DisplayName 比对：直接命中即正式安装
+        string stem = Path.GetFileNameWithoutExtension(f.Name);
+        if (ctx.InstalledIdentityKeys.Count > 0)
+        {
+            foreach (var s in new[] { product, desc, stem })
+            {
+                string k = RegistryService.NormalizeIdentity(s);
+                if (k.Length >= 4 && ctx.InstalledIdentityKeys.Contains(k)) return null;
+            }
+        }
+
+        string version = ReadBestVersionString(vi);
+        if (!VersionMath.LooksLikeVersion(version)) version = VersionMath.ParseVersionFolderName(stem);
         string name = ChooseDisplayName(product, desc, f.Name, dir);
         if (name.Length < 2) return null;
-        // 如果同名软件已经由卸载注册表登记且指向其它位置，桌面这个 exe 仍算独立绿色版副本。
+
         var sizeText = PortableRules.FormatSize(f.Length);
         var ev = new List<string>
         {
-            "散落在桌面/下载目录里的单个可执行文件，没有安装目录结构。",
+            "散落在桌面/磁盘根目录里的单个可执行文件，没有安装目录结构。",
             $"主程序 {f.Name} · 产品名 {(product.Length > 0 ? product : "—")} · 文件版本 {(version.Length > 0 ? version : "未知")}" + (company.Length > 0 ? $" · 发布者 {company}" : ""),
-            "Windows 卸载注册表里没有指向这个文件的安装记录。",
+            "已核对卸载注册表与 MSI 产品库（含盘根安装位置）：没有指向这个文件的安装记录，同名软件也未正式安装。",
             $"发现方式：{string.Join("、", d.Sources)}",
         };
         return new PortableItem
@@ -1017,13 +1101,80 @@ public static class PortableDetector
             ProductName = product,
             ExePath = f.FullName,
             ExeName = f.Name,
-            DirPath = f.FullName,
+            DirPath = dir, // 存所在目录：界面“打开文件夹”与排除目录逻辑都以文件夹为单位
             DirSizeText = sizeText,
             SourceLabel = string.Join("、", d.Sources),
             FactsSummary = (sizeText.Length > 0 ? $"{sizeText} · " : "") + $"已跳过 winget 自动更新 · {string.Join("、", d.Sources)}",
             Evidence = ev,
             Icon = IconService.GetAppIcon(f.FullName, name),
         };
+    }
+
+    /// <summary>读取 exe 版本：FileVersion 字符串常因语言资源块缺失为空，回退到固定二进制版本结构 VS_FIXEDFILEINFO。</summary>
+    public static string ReadBestVersionString(FileVersionInfo vi)
+    {
+        string v = VersionMath.SanitizeVersion(vi.FileVersion);
+        if (VersionMath.LooksLikeVersion(v)) return v;
+        v = VersionMath.SanitizeVersion(vi.ProductVersion);
+        if (VersionMath.LooksLikeVersion(v)) return v;
+
+        // 固定二进制字段兜底（KeyShot 12.0.0.184 等 FileVersion 字符串为空的典型场景）
+        try
+        {
+            if (vi.FileMajorPart > 0 || vi.FileMinorPart > 0 || vi.FileBuildPart > 0 || vi.FilePrivatePart > 0)
+            {
+                string fixedV = vi.FilePrivatePart > 0
+                    ? $"{vi.FileMajorPart}.{vi.FileMinorPart}.{vi.FileBuildPart}.{vi.FilePrivatePart}"
+                    : $"{vi.FileMajorPart}.{vi.FileMinorPart}.{vi.FileBuildPart}";
+                if (VersionMath.LooksLikeVersion(fixedV)) return fixedV;
+            }
+            if (vi.ProductMajorPart > 0 || vi.ProductMinorPart > 0)
+            {
+                string fixedP = vi.ProductBuildPart > 0
+                    ? $"{vi.ProductMajorPart}.{vi.ProductMinorPart}.{vi.ProductBuildPart}"
+                    : $"{vi.ProductMajorPart}.{vi.ProductMinorPart}";
+                if (VersionMath.LooksLikeVersion(fixedP)) return fixedP;
+            }
+        }
+        catch { }
+
+        v = VersionMath.ParseVersionFolderName(Path.GetFileNameWithoutExtension(vi.FileName));
+        return VersionMath.LooksLikeVersion(v) ? v : "";
+    }
+
+    private static bool HasSameNameInstalledProduct(ScanContext ctx, params string?[] candidateNames)
+    {
+        foreach (var raw in candidateNames)
+        {
+            string k = RegistryService.NormalizeIdentity(raw);
+            if (k.Length >= 3 && ctx.InstalledIdentityKeys.Contains(k)) return true;
+        }
+        return false;
+    }
+
+    private static bool DirectoryContainsInstallerPackage(string dir)
+    {
+        try
+        {
+            int checkedCount = 0;
+            foreach (var f in Directory.EnumerateFiles(dir, "*.exe", SearchOption.TopDirectoryOnly))
+            {
+                if (++checkedCount > 40) break;
+                var fi = new FileInfo(f);
+                if (fi.Length < 80L * 1024 * 1024) continue;
+                string pn = "", desc = "";
+                try
+                {
+                    var vi = FileVersionInfo.GetVersionInfo(fi.FullName);
+                    pn = vi?.ProductName ?? "";
+                    desc = vi?.FileDescription ?? "";
+                }
+                catch { }
+                if (PortableRules.LooksLikeInstallerPackage(fi.Name, pn, desc, fi.Length)) return true;
+            }
+        }
+        catch { }
+        return false;
     }
 
     private static FileInfo? ChooseMainExe(List<(FileInfo File, bool Nested)> candidates, Discovered d, string dir,
@@ -1036,7 +1187,7 @@ public static class PortableDetector
         var folderNorm = PortableRules.NormName(Path.GetFileName(dir));
         var dirHasSupport = dllCount >= 2 || (topDirsCount >= 1 && (hasLocalConfig || dllCount >= 1)) || (hasLocalConfig && topFilesCount > 5);
         bool otherMainExists = candidates.Any(c => c.File.Length >= 200 * 1024 && !IsBadCandidateExe(c.File.FullName)
-            && !PortableRules.IsLauncherName(c.File.Name)
+            && !PortableRules.IsLauncherStub(c.File.Name, c.File.Length)
             && !IsInstallerMetadata(GetProductText(c.File)));
         foreach (var (f, nested) in candidates)
         {
@@ -1049,7 +1200,8 @@ public static class PortableDetector
             var co = (vi.CompanyName ?? "").Trim();
 
             bool launcherSize = false;
-            bool looksLauncher = PortableRules.IsLauncherName(f.Name) || PortableRules.IsLauncherName(desc) || PortableRules.IsLauncherName(product);
+            bool looksLauncher = PortableRules.IsLauncherStub(f.Name, f.Length)
+                || (f.Length < 200 * 1024 && (PortableRules.IsLauncherName(desc) || PortableRules.IsLauncherName(product)));
             if (f.Length < 200 * 1024)
             {
                 if (nested || f.Length < 30 * 1024) continue;

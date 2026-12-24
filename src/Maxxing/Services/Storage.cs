@@ -50,6 +50,8 @@ public sealed class AppSettings
     public string LastExportDir { get; set; } = "";
     /// <summary>关闭按钮（含 Alt+F4）的行为：tray = 最小化到托盘，exit = 直接退出程序。</summary>
     public string CloseAction { get; set; } = "tray";
+    /// <summary>首次点击关闭按钮是否已完成「最小化到托盘 / 直接退出」选择；未选择时首次点 × 会弹窗询问。</summary>
+    public bool CloseActionPrompted { get; set; }
     /// <summary>是否暂停后台每 30 秒一次的外设电量轮询。</summary>
     public bool BatteryMonitorPaused { get; set; }
     /// <summary>上次停留在哪个导航页（启动时恢复）。</summary>

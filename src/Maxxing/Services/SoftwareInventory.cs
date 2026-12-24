@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -76,36 +76,79 @@ public sealed class InstalledSoftwareInventory
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        void Step(string name, Action action)
+
+        // 底层性能优化：先把「快捷方式」独立跑完（只读几十个 lnk，避免与 4 路目录流扫描并发争抢 NTFS/过滤驱动句柄），
+        // 随后并发执行其余三组：卸载注册表+MSI、App Paths+运行进程+Store/MSIX、4 路细粒度绿色目录扫描。严格按原顺序合并。
+        (InstalledSoftwareInventory Sub, string Name) Timed(InstalledSoftwareInventory sub, string name, Action<InstalledSoftwareInventory> work)
         {
             var sw = Stopwatch.StartNew();
-            action();
-            sw.Stop();
-            inv.TimingsMs[name] = sw.ElapsedMilliseconds;
+            work(sub);
+            sub.TimingsMs[name] = sw.ElapsedMilliseconds;
+            return (sub, name);
         }
 
-        Step("卸载注册表", () => ScanUninstallRegistry(inv, msiCodes));
-        Step("Windows Installer", () => ScanMsiProducts(inv, msiCodes));
-        Step("App Paths", () => ScanAppPaths(inv));
-        Step("快捷方式", () => ScanShortcuts(inv, names));
-        Step("运行进程", () => ScanProcesses(inv));
-        Step("Store/MSIX", () => ScanAppx(inv));
+        MsiProductIndex.EnumerateCodes(); // 预热 MSI 产品码集合缓存
 
-        if (names is { Count: > 0 })
+
+        var tReg = Task.Run(() =>
         {
-            Step("绿色目录扫描", () =>
+            var sub = new InstalledSoftwareInventory();
+            var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Timed(sub, "卸载注册表", s2 => ScanUninstallRegistry(s2, codes));
+            Timed(sub, "Windows Installer", s2 => ScanMsiProducts(s2, codes));
+            return sub;
+        });
+        var tSys = Task.Run(() =>
+        {
+            var sub = new InstalledSoftwareInventory();
+            Timed(sub, "App Paths", s2 => ScanAppPaths(s2));
+            Timed(sub, "运行进程", s2 => ScanProcesses(s2));
+            Timed(sub, "Store/MSIX", s2 => ScanAppx(s2));
+            return sub;
+        });
+        var tPort = Task.Run(() =>
+        {
+            var sub = new InstalledSoftwareInventory();
+            if (names is { Count: > 0 })
             {
+                var sw = Stopwatch.StartNew();
                 foreach (var kv in ScanPortableExecutables(names))
-                    inv.PortableFiles[kv.Key] = kv.Value;
-            });
-        }
-        return inv;
+                    sub.PortableFiles[kv.Key] = kv.Value;
+                sub.TimingsMs["绿色目录扫描"] = sw.ElapsedMilliseconds;
+            }
+            return sub;
+        });
+
+        var tLnk = Task.Run(() => Timed(new InstalledSoftwareInventory(), "快捷方式", s2 => ScanShortcuts(s2, names)).Sub);
+        Task.WaitAll(tReg, tSys, tLnk, tPort);
+
+        string[] stageOrder = { "卸载注册表", "Windows Installer", "App Paths", "快捷方式", "运行进程", "Store/MSIX", "绿色目录扫描" };
+        foreach (var sub in new[] { tReg.Result, tSys.Result, tLnk.Result, tPort.Result })
+            foreach (var kv in sub.TimingsMs) inv.TimingsMs[kv.Key] = kv.Value;
+        var orderedTimings = stageOrder.Where(inv.TimingsMs.ContainsKey).ToDictionary(k => k, k => inv.TimingsMs[k]);
+        inv.TimingsMs.Clear();
+        foreach (var kv in orderedTimings) inv.TimingsMs[kv.Key] = kv.Value;
+
+        inv.RegistryCount = tReg.Result.RegistryCount;
+        inv.MsiCount = tReg.Result.MsiCount;
+        inv.ShortcutCount = tLnk.Result.ShortcutCount;
+        inv.ProcessCount = tSys.Result.ProcessCount;
+        inv.AppxCount = tSys.Result.AppxCount;
+        foreach (var kv in tPort.Result.PortableFiles) inv.PortableFiles[kv.Key] = kv.Value;
+
+        // 严格按原串行阶段顺序合并 Entries：卸载注册表 → MSI → App Paths → 快捷方式 → 运行进程 → Store/MSIX
+        inv.Entries.AddRange(tReg.Result.Entries);
+        inv.Entries.AddRange(tSys.Result.Entries.Where(e => e.Source == "App Paths"));
+        inv.Entries.AddRange(tLnk.Result.Entries);
+        inv.Entries.AddRange(tSys.Result.Entries.Where(e => e.Source == "运行进程"));
+        inv.Entries.AddRange(tSys.Result.Entries.Where(e => e.Source == "Store 应用"));        return inv;
     }
 
     // ---------- 1) 卸载注册表：HKLM/HKCU × 64/32 位视图 ----------
 
     private static void ScanUninstallRegistry(InstalledSoftwareInventory inv, HashSet<string> msiCodes)
     {
+        var msiCodesForCheck = MsiProductIndex.EnumerateCodes();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         void Scan(RegistryHive hive, RegistryView view, string sub)
         {
@@ -126,7 +169,7 @@ public sealed class InstalledSoftwareInventory
                         var rt = k.GetValue("ReleaseType") as string ?? "";
                         if (rt.Contains("Update", StringComparison.OrdinalIgnoreCase) || rt.Contains("Hotfix", StringComparison.OrdinalIgnoreCase)) continue;
 
-                        string dedupKey = $"{hive}|{view}|{subName}";
+                        string dedupKey = $"{hive}|{sub}|{subName}";
                         if (!seen.Add(dedupKey)) continue;
 
                         string name = rawName.Trim();
@@ -139,23 +182,25 @@ public sealed class InstalledSoftwareInventory
                         string uninstall = (k.GetValue("UninstallString") as string ?? "").Trim();
                         string quietUninstall = (k.GetValue("QuietUninstallString") as string ?? "").Trim();
 
+                        // 与主扫描同口径：HKCU 下 Uninstall 不做 WOW64 重定向，32/64 视图是同一物理键，必须按物理路径 sub 去重；
+                        // 非 MSI 卸载项（Burn Bundle / 自定义卸载器）不填 ProductCode，复用 MsiProductIndex 共享缓存避免重复调 msi.dll。
+                        bool isMsi = RegistryService.IsMsiRegistration(
+                            k.GetValue("WindowsInstaller")?.ToString() ?? "",
+                            uninstall, quietUninstall, subName, msiCodesForCheck);
                         string code = "";
-                        if (Regex.IsMatch(subName, @"^\{[0-9A-Fa-f\-]{36}\}$")) code = subName;
-                        if (code.Length == 0 && uninstall.Length > 0)
+                        if (isMsi)
                         {
-                            var m = Regex.Match(uninstall, @"\{[0-9A-Fa-f\-]{36}\}");
-                            if (m.Success) code = m.Value;
+                            code = MsiProductIndex.ExtractGuid(subName);
+                            if (code.Length == 0) code = MsiProductIndex.ExtractGuid(uninstall);
+                            if (code.Length == 0) code = MsiProductIndex.ExtractGuid(quietUninstall);
                         }
-                        bool isMsi = (k.GetValue("WindowsInstaller") is int wi && wi == 1)
-                                     || uninstall.Contains("msiexec", StringComparison.OrdinalIgnoreCase)
-                                     || quietUninstall.Contains("msiexec", StringComparison.OrdinalIgnoreCase);
                         if (isMsi && code.Length > 0)
                         {
                             msiCodes.Add(code);
-                            // 注册表字段齐全时不再重复查 MSI API；缺字段时用 MSI 产品信息补齐。
+                            // 注册表字段齐全时不再重复查 MSI API；缺字段时用 MSI 产品信息补齐（带缓存）。
                             if (version.Length == 0 || pub.Length == 0 || installRaw.Length == 0 || icon.Length == 0)
                             {
-                                var info = MsiProductQuery.Find(code);
+                                var info = MsiProductIndex.Find(code);
                                 if (info != null)
                                 {
                                     if (version.Length == 0) version = info.Version;
@@ -173,7 +218,7 @@ public sealed class InstalledSoftwareInventory
                             Publisher = pub,
                             RawIcon = icon,
                             UninstallString = uninstall.Length > 0 ? uninstall : quietUninstall,
-                            ProductCode = code,
+                            ProductCode = isMsi ? code : "",
                             Source = "卸载注册表",
                         };
                         entry.InstallDir = DeriveInstallDir(installRaw, icon, entry.UninstallString);
@@ -193,22 +238,24 @@ public sealed class InstalledSoftwareInventory
             catch { }
         }
 
+        // 统一使用 Registry64 视图显式打开物理路径：避免 Registry32 重定向导致 HKCU 26 项软件全部重复进入 Entries
         Scan(RegistryHive.LocalMachine, RegistryView.Registry64, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
-        Scan(RegistryHive.LocalMachine, RegistryView.Registry32, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
+        Scan(RegistryHive.LocalMachine, RegistryView.Registry64, @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall");
         Scan(RegistryHive.CurrentUser, RegistryView.Registry64, @"Software\Microsoft\Windows\CurrentVersion\Uninstall");
-        Scan(RegistryHive.CurrentUser, RegistryView.Registry32, @"Software\Microsoft\Windows\CurrentVersion\Uninstall");
+        Scan(RegistryHive.CurrentUser, RegistryView.Registry64, @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall");
     }
 
     // ---------- 2) Windows Installer 产品 ----------
 
     private static void ScanMsiProducts(InstalledSoftwareInventory inv, HashSet<string> existingCodes)
     {
-        foreach (var code in MsiProductQuery.EnumerateCodes())
+       
+        foreach (var info in MsiProductIndex.EnumerateAll())
         {
+            string code = info.Code;
             inv.MsiCount++;
             if (existingCodes.Contains(code)) continue;
-            var info = MsiProductQuery.Find(code);
-            if (info == null || string.IsNullOrWhiteSpace(info.Name)) continue;
+            if (string.IsNullOrWhiteSpace(info.Name)) continue;
             var entry = new SoftwareEntry
             {
                 Name = info.Name,
@@ -226,85 +273,30 @@ public sealed class InstalledSoftwareInventory
         }
     }
 
-    private static class MsiProductQuery
-    {
-        public sealed record Info(string Code, string Name, string Version, string Publisher, string Location, string Icon);
-
-        [DllImport("msi.dll", CharSet = CharSet.Unicode)]
-        private static extern uint MsiEnumProductsW(uint iProductIndex, StringBuilder lpProductBuf);
-
-        [DllImport("msi.dll", CharSet = CharSet.Unicode)]
-        private static extern uint MsiGetProductInfoW(string product, string attribute, StringBuilder valueBuf, ref uint cchValueBuf);
-
-        public static List<string> EnumerateCodes()
-        {
-            var list = new List<string>();
-            try
-            {
-                var codeBuf = new StringBuilder(39);
-                for (uint i = 0; i < 4000; i++)
-                {
-                    codeBuf.Clear();
-                    uint r = MsiEnumProductsW(i, codeBuf);
-                    if (r == 259) break; // ERROR_NO_MORE_ITEMS
-                    if (r != 0) break;
-                    string code = codeBuf.ToString();
-                    if (code.Length > 0) list.Add(code);
-                }
-            }
-            catch { }
-            return list;
-        }
-
-        public static Info? Find(string code)
-        {
-            try
-            {
-                return new Info(
-                    code,
-                    Get(code, "ProductName"),
-                    Get(code, "VersionString"),
-                    Get(code, "Publisher"),
-                    Get(code, "InstallLocation"),
-                    Get(code, "ProductIcon"));
-            }
-            catch { return null; }
-        }
-
-        private static string Get(string code, string attr)
-        {
-            try
-            {
-                var sb = new StringBuilder(2048);
-                uint len = (uint)sb.Capacity;
-                uint r = MsiGetProductInfoW(code, attr, sb, ref len);
-                return r == 0 ? sb.ToString().Trim() : "";
-            }
-            catch { return ""; }
-        }
-    }
 
     // ---------- 3) App Paths ----------
 
     private static void ScanAppPaths(InstalledSoftwareInventory inv)
     {
-        foreach (var (hive, view) in new[]
+        var seenPhysical = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (hive, view, path) in new (RegistryHive Hive, RegistryView View, string Path)[]
                  {
-                     (RegistryHive.LocalMachine, RegistryView.Registry64),
-                     (RegistryHive.LocalMachine, RegistryView.Registry32),
-                     (RegistryHive.CurrentUser, RegistryView.Registry64),
-                     (RegistryHive.CurrentUser, RegistryView.Registry32),
+                     (RegistryHive.LocalMachine, RegistryView.Registry64, @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths"),
+                     (RegistryHive.LocalMachine, RegistryView.Registry64, @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths"),
+                     (RegistryHive.CurrentUser, RegistryView.Registry64, @"Software\Microsoft\Windows\CurrentVersion\App Paths"),
+                     (RegistryHive.CurrentUser, RegistryView.Registry64, @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths"),
                  })
         {
             try
             {
                 using var bk = RegistryKey.OpenBaseKey(hive, view);
-                using var ap = bk.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths");
+                using var ap = bk.OpenSubKey(path);
                 if (ap == null) continue;
                 foreach (var sub in ap.GetSubKeyNames())
                 {
                     try
                     {
+                        if (!seenPhysical.Add($"{hive}|{path}|{sub}")) continue;
                         using var k = ap.OpenSubKey(sub);
                         if (k?.GetValue(null) is not string raw) continue;
                         string exe = CleanPath(raw);
@@ -328,6 +320,9 @@ public sealed class InstalledSoftwareInventory
 
     private static void ScanShortcuts(InstalledSoftwareInventory inv, List<string>? expectedExeNames)
     {
+        bool trace = Environment.GetEnvironmentVariable("MAXXING_PERF_TRACE") == "1";
+        long tEnum = 0, tMatch = 0, tResolve = 0, tVerify = 0;
+        var swSeg = System.Diagnostics.Stopwatch.StartNew();
         var stems = expectedExeNames is { Count: > 0 }
             ? expectedExeNames.Select(n => RegistryService.NormalizeName(Path.GetFileNameWithoutExtension(n)))
                 .Where(s => s.Length >= 3).Distinct().ToList()
@@ -354,44 +349,81 @@ public sealed class InstalledSoftwareInventory
             (Environment.GetFolderPath(Environment.SpecialFolder.Startup), "启动项"),
         };
         var seenTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var candidates = new List<(string Lnk, string Source, string Name)>();
+        int totalLnk = 0;
         foreach (var (root, source) in roots)
         {
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) continue;
-            IEnumerable<string> files;
+            List<string> files;
             try
             {
+                swSeg.Restart();
                 files = Directory.EnumerateFiles(root, "*.lnk", new EnumerationOptions
                 {
-                    RecurseSubdirectories = true, IgnoreInaccessible = true, MaxRecursionDepth = 6,
-                });
+                    RecurseSubdirectories = true,
+                    IgnoreInaccessible = true,
+                    MaxRecursionDepth = 6,
+                    MatchType = MatchType.Simple,
+                    AttributesToSkip = FileAttributes.ReparsePoint
+                }).ToList();
+                tEnum += swSeg.ElapsedMilliseconds;
             }
             catch { continue; }
+            totalLnk += files.Count;
             foreach (var lnk in files)
             {
                 try
                 {
-                    // 只解析文件名和目标 exe 名/别名对得上的快捷方式；几百个 .lnk 逐个走 COM 太慢。
-                    if (!AnyStemMatch(RegistryService.NormalizeName(Path.GetFileNameWithoutExtension(lnk)))) continue;
-                    string? target = InstallLocator.ResolveShortcut(lnk);
-                    if (string.IsNullOrEmpty(target) || !File.Exists(target)) continue;
-                    if (!target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
-                    if (IsSystemExe(target)) continue;
-                    if (Path.GetFileName(target).StartsWith("unins", StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!seenTargets.Add(target)) continue;
-                    inv.Entries.Add(new SoftwareEntry
-                    {
-                        Name = Path.GetFileNameWithoutExtension(lnk),
-                        ExePath = target,
-                        InstallDir = SafeDir(target),
-                        Source = source,
-                    });
-                    inv.ShortcutCount++;
+                    swSeg.Restart();
+                    bool ok = AnyStemMatch(RegistryService.NormalizeName(Path.GetFileNameWithoutExtension(lnk)));
+                    tMatch += swSeg.ElapsedMilliseconds;
+                    if (!ok) continue;
+                    candidates.Add((lnk, source, Path.GetFileNameWithoutExtension(lnk)));
                 }
                 catch { }
             }
         }
-    }
 
+        swSeg.Restart();
+        var resolved = new string?[candidates.Count];
+        if (candidates.Count > 0)
+        {
+            System.Threading.Tasks.Parallel.For(
+                0,
+                candidates.Count,
+                new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 4 },
+                i =>
+                {
+                    try { resolved[i] = InstallLocator.ResolveShortcut(candidates[i].Lnk); }
+                    catch { resolved[i] = null; }
+                });
+        }
+        tResolve += swSeg.ElapsedMilliseconds;
+
+        swSeg.Restart();
+        foreach (var (c, target) in candidates.Zip(resolved))
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(target) || !target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!File.Exists(target)) continue;
+                if (IsSystemExe(target)) continue;
+                if (Path.GetFileName(target).StartsWith("unins", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!seenTargets.Add(target)) continue;
+                inv.Entries.Add(new SoftwareEntry
+                {
+                    Name = c.Name,
+                    ExePath = target,
+                    InstallDir = SafeDir(target),
+                    Source = c.Source,
+                });
+                inv.ShortcutCount++;
+            }
+            catch { }
+        }
+        tVerify += swSeg.ElapsedMilliseconds;
+        if (trace) Console.WriteLine($"[LnkTrace] stems={(stems?.Count ?? 0)} totalLnk={totalLnk} candidates={candidates.Count} hits={inv.ShortcutCount} enumMs={tEnum} matchMs={tMatch} resolveMs={tResolve} verifyMs={tVerify}");
+    }
     // ---------- 5) 运行中的进程 ----------
 
     private static void ScanProcesses(InstalledSoftwareInventory inv)
@@ -403,7 +435,7 @@ public sealed class InstalledSoftwareInventory
         {
             try
             {
-                string? f = p.MainModule?.FileName;
+                string? f = OccupancyService.GetProcessPath(p.Id, resolveFinal: false);
                 if (string.IsNullOrEmpty(f) || !f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
                 if (IsSystemExe(f) || !seen.Add(f)) continue;
                 inv.Entries.Add(new SoftwareEntry
@@ -467,7 +499,7 @@ public sealed class InstalledSoftwareInventory
 
     private static readonly string[] SkipAtDriveRoot =
     {
-        "windows", "programdata", "users", "$recycle.bin", "system volume information",
+        "windows", "programdata", "users", "program files", "program files (x86)", "$recycle.bin", "system volume information",
         "recovery", "perflogs", "msocache", "config.msi", "onedrivetemp", "windows.old",
         "boot", "efi", "intel", "amd", "nvidia", "drivers",
     };
@@ -484,43 +516,7 @@ public sealed class InstalledSoftwareInventory
     public static Dictionary<string, List<string>> ScanPortableExecutables(IReadOnlyCollection<string> exeNames)
     {
         var wanted = new HashSet<string>(exeNames, StringComparer.OrdinalIgnoreCase);
-        var found = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-
-        void Record(string path)
-        {
-            string file = Path.GetFileName(path);
-            if (!wanted.Contains(file)) return;
-            if (!found.TryGetValue(file, out var list)) found[file] = list = new List<string>();
-            if (!list.Contains(path, StringComparer.OrdinalIgnoreCase)) list.Add(path);
-        }
-
-        void Walk(string dir, int depth, bool fromDriveRoot)
-        {
-            if (depth > 2) return;
-            try
-            {
-                foreach (var f in Directory.EnumerateFiles(dir))
-                {
-                    try { Record(f); } catch { }
-                }
-                if (depth == 2) return;
-                foreach (var d in Directory.EnumerateDirectories(dir))
-                {
-                    try
-                    {
-                        var attr = File.GetAttributes(d);
-                        if (attr.HasFlag(FileAttributes.ReparsePoint)) continue;
-                        string leaf = Path.GetFileName(d).ToLowerInvariant();
-                        if (fromDriveRoot && depth == 0 && SkipAtDriveRoot.Contains(leaf)) continue;
-                        if (SkipAnyDepth.Contains(leaf)) continue;
-                        Walk(d, depth + 1, false);
-                    }
-                    catch { }
-                }
-            }
-            catch { }
-        }
-
+        var rootJobs = new List<(string Dir, bool FromDriveRoot)>();
         var visitedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
@@ -528,7 +524,7 @@ public sealed class InstalledSoftwareInventory
             {
                 if (drv.DriveType != DriveType.Fixed || !drv.IsReady) continue;
                 string root = drv.RootDirectory.FullName;
-                if (visitedRoots.Add(root)) Walk(root, 0, true);
+                if (visitedRoots.Add(root)) rootJobs.Add((root, true));
             }
         }
         catch { }
@@ -543,7 +539,6 @@ public sealed class InstalledSoftwareInventory
             Path.Combine(profile, "Downloads"),
             Path.Combine(profile, "Desktop"),
             Path.Combine(profile, "Documents"),
-            Path.Combine(profile, "Downloads"),
             Path.Combine(local, "Programs"),
             Path.Combine(profile, "scoop", "apps"),
             Path.Combine(profile, "Tools"),
@@ -554,22 +549,110 @@ public sealed class InstalledSoftwareInventory
             {
                 if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) continue;
                 string full = Path.GetFullPath(root).TrimEnd('\\');
-                if (visitedRoots.Add(full)) Walk(full, 0, false);
+                if (visitedRoots.Add(full)) rootJobs.Add((full, false));
             }
             catch { }
         }
 
-        foreach (var key in found.Keys.ToList())
+        // 按顶层子目录切分成数百个负载均匀的小任务做 4 路并行（旧版按盘根分配任务，D 盘 1 个线程独占跑完全部目录时其它线程全闲置）；
+        // 同时使用托管 EnumerateFiles("*.exe") 借助 NTFS 内核索引过滤，不把无关文件名拷回用户态。
+        var rootOpts = new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = false, AttributesToSkip = FileAttributes.ReparsePoint };
+        var subTasks = new List<(string Dir, int Depth)>();
+        var rootDirectFiles = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        foreach (var (rDir, fromDriveRoot) in rootJobs)
         {
-            found[key] = found[key]
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(rDir, "*.exe", rootOpts))
+                {
+                    string fn = Path.GetFileName(file);
+                    if (wanted.Contains(fn)) rootDirectFiles.Enqueue(file);
+                }
+            }
+            catch { }
+            try
+            {
+                foreach (var sub in Directory.EnumerateDirectories(rDir, "*", rootOpts))
+                {
+                    string leaf = Path.GetFileName(sub);
+                    if (string.IsNullOrEmpty(leaf)) continue;
+                    string low = leaf.ToLowerInvariant();
+                    if (fromDriveRoot && SkipAtDriveRoot.Contains(low)) continue;
+                    if (SkipAnyDepth.Contains(low)) continue;
+                    subTasks.Add((sub, 1));
+                }
+            }
+            catch { }
+        }
+
+        var bags = new System.Collections.Concurrent.ConcurrentQueue<List<string>>();
+        System.Threading.Tasks.Parallel.ForEach(
+            subTasks,
+            new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 4 },
+            job =>
+            {
+                var bag = new List<string>();
+                WalkManagedPortable(job.Dir, job.Depth, false, wanted, bag);
+                bags.Enqueue(bag);
+            });
+
+        // 根目录直下的命中文件并入汇总（与原 Walk(dir,0) 行为一致）
+        if (!rootDirectFiles.IsEmpty) bags.Enqueue(rootDirectFiles.ToList());
+
+        var merged = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var bag in bags)
+        {
+            foreach (var p in bag)
+            {
+                string file = Path.GetFileName(p);
+                if (!merged.TryGetValue(file, out var list)) merged[file] = list = new List<string>();
+                if (!list.Contains(p, StringComparer.OrdinalIgnoreCase)) list.Add(p);
+            }
+        }
+        foreach (var key in merged.Keys.ToList())
+        {
+            merged[key] = merged[key]
                 .Where(p => !p.Contains(@"\AppData\Local\Temp\", StringComparison.OrdinalIgnoreCase))
                 .OrderBy(p => p.Length)
                 .ThenBy(p => p, StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
-        return found;
+        return merged;
     }
 
+    private static void WalkManagedPortable(string dir, int depth, bool fromDriveRoot, HashSet<string> wanted, List<string> bag)
+    {
+        if (depth > 2) return;
+        var opts = new EnumerationOptions
+        {
+            IgnoreInaccessible = true,
+            RecurseSubdirectories = false,
+            AttributesToSkip = FileAttributes.ReparsePoint
+        };
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(dir, "*.exe", opts))
+            {
+                string name = Path.GetFileName(file);
+                if (wanted.Contains(name)) bag.Add(file);
+            }
+        }
+        catch { }
+        if (depth == 2) return;
+        try
+        {
+            foreach (var sub in Directory.EnumerateDirectories(dir, "*", opts))
+            {
+                string leaf = Path.GetFileName(sub);
+                if (string.IsNullOrEmpty(leaf)) continue;
+                string low = leaf.ToLowerInvariant();
+                if (fromDriveRoot && depth == 0 && SkipAtDriveRoot.Contains(low)) continue;
+                if (SkipAnyDepth.Contains(low)) continue;
+                WalkManagedPortable(sub, depth + 1, false, wanted, bag);
+            }
+        }
+        catch { }
+    }
     // ---------- 工具 ----------
 
     public static string CleanPath(string? raw)

@@ -270,38 +270,43 @@ public static class DesktopLayoutService
             IntPtr textRemote = mem + 512;
             IntPtr pointRemote = mem + 2048;
 
+            // 循环外预构造字节模板并复用缓冲：消除原来每个图标 2 次 AllocHGlobal/FreeHGlobal 及多组临时 byte[] 分配
+            int lvSize = Marshal.SizeOf<LVITEMW>();
+            int iItemOffset = Marshal.OffsetOf<LVITEMW>("iItem").ToInt32();
+            byte[] itemTemplate = ToBytes(new LVITEMW
+            {
+                mask = LVIF_TEXT,
+                iItem = 0,
+                iSubItem = 0,
+                pszText = textRemote,
+                cchTextMax = 260,
+            });
+            byte[] textBytes = new byte[520];
+            byte[] ptBytes = new byte[8];
+
             for (int i = 0; i < count; i++)
             {
                 // 1) 读名称
                 string name = "";
-                var item = new LVITEMW
-                {
-                    mask = LVIF_TEXT,
-                    iItem = i,
-                    iSubItem = 0,
-                    pszText = textRemote,
-                    cchTextMax = 260,
-                };
-                byte[] itemBytes = ToBytes(item);
-                if (WriteProcessMemory(proc, lvItemRemote, itemBytes, (UIntPtr)itemBytes.Length, out _)
+                BitConverter.GetBytes(i).CopyTo(itemTemplate, iItemOffset);
+                if (WriteProcessMemory(proc, lvItemRemote, itemTemplate, (UIntPtr)lvSize, out _)
                     && Send(lv, LVM_GETITEMTEXTW, (IntPtr)i, lvItemRemote, out IntPtr lenPtr) && lenPtr.ToInt32() > 0)
                 {
                     int chars = Math.Min(lenPtr.ToInt32(), 259);
-                    byte[] textBytes = new byte[chars * 2 + 2];
-                    if (ReadProcessMemory(proc, textRemote, textBytes, (UIntPtr)textBytes.Length, out _))
-                        name = Encoding.Unicode.GetString(textBytes).TrimEnd('\0').Trim();
+                    int byteCount = chars * 2;
+                    if (byteCount > 0 && byteCount <= textBytes.Length
+                        && ReadProcessMemory(proc, textRemote, textBytes, (UIntPtr)byteCount, out _))
+                        name = Encoding.Unicode.GetString(textBytes, 0, byteCount).TrimEnd('\0').Trim();
                 }
 
                 // 2) 读坐标
                 int x = 0, y = 0;
                 if (Send(lv, LVM_GETITEMPOSITION, (IntPtr)i, pointRemote, out _))
                 {
-                    byte[] ptBytes = new byte[8];
                     if (ReadProcessMemory(proc, pointRemote, ptBytes, (UIntPtr)8, out _))
                     {
-                        var pt = FromBytes<POINT>(ptBytes);
-                        x = pt.X;
-                        y = pt.Y;
+                        x = BitConverter.ToInt32(ptBytes, 0);
+                        y = BitConverter.ToInt32(ptBytes, 4);
                     }
                 }
                 if (name.Length == 0) name = $"（未命名图标 #{i + 1}）";

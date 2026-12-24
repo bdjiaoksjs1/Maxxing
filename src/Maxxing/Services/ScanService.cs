@@ -57,26 +57,55 @@ public static class ScanService
     {
         var outcome = new ScanOutcome { DeepCheck = deepCheck };
 
-        try
-        {
-            var vr = await WingetRunner.RunAsync("--version", 15000, ct: ct).ConfigureAwait(false);
-            outcome.WingetVersion = vr.StdOut.Trim();
-        }
-        catch { }
+        const string upgArgs = "upgrade --include-unknown --output-locale en-US --accept-source-agreements --disable-interactivity --no-progress";
+        const string listArgs = "list --output-locale en-US --accept-source-agreements --disable-interactivity --no-progress";
 
-        progress?.Invoke(new ScanProgress { Stage = "正在读取 winget 升级清单…" });
-        var upgRes = await WingetRunner.RunAsync("upgrade --include-unknown --output-locale en-US --accept-source-agreements --disable-interactivity --no-progress", 180000, ct: ct).ConfigureAwait(false);
+        progress?.Invoke(new ScanProgress { Stage = "正在并行读取 winget 清单、安装记录与绿色版目录…" });
+
+        // 1) 并行执行：winget upgrade 与 winget list（已实测并发 Exit=0 互不冲突），同时并行读取注册表/MSI，再并行扫描绿色目录
+        var verTask = WingetRunner.RunAsync("--version", 15000, ct: ct);
+        var upgTask = WingetRunner.RunAsync(upgArgs, 180000, ct: ct);
+        var listTask = WingetRunner.RunAsync(listArgs, 180000, ct: ct);
+        var regTask = Task.Run(() => RegistryService.EnumerateInstalled(), CancellationToken.None);
+
+        var portableTask = regTask.ContinueWith(t =>
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                return PortableDetector.Detect(null, t.Result,
+                    s => progress?.Invoke(new ScanProgress { Stage = "正在识别绿色版与便携软件…", Detail = s }), ct);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch { return new List<PortableItem>(); }
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+        try { var vr = await verTask.ConfigureAwait(false); outcome.WingetVersion = vr.StdOut.Trim(); } catch { }
+
+        try { await Task.WhenAll(upgTask, listTask).ConfigureAwait(false); }
+        catch (OperationCanceledException) { throw; }
+        catch { /* 并发偶发冲突在下方串行兜底 */ }
+
+        WingetResult upgRes = (upgTask.Status == TaskStatus.RanToCompletion && (upgTask.Result.ExitCode == 0 || upgTask.Result.StdOut.Length > 0))
+            ? upgTask.Result
+            : await WingetRunner.RunAsync(upgArgs, 180000, ct: ct).ConfigureAwait(false);
+        WingetResult listRes = (listTask.Status == TaskStatus.RanToCompletion && (listTask.Result.ExitCode == 0 || listTask.Result.StdOut.Length > 0))
+            ? listTask.Result
+            : await WingetRunner.RunAsync(listArgs, 180000, ct: ct).ConfigureAwait(false);
+
         var upgradeRows = WingetTableParser.Parse(upgRes.StdOut);
         if (upgradeRows.Count == 0)
             outcome.Notices.Add("winget upgrade 没有返回可解析的清单。" + FirstLine(upgRes.StdErr));
 
-        progress?.Invoke(new ScanProgress { Stage = "正在读取已安装程序全表…" });
-        var listRes = await WingetRunner.RunAsync("list --output-locale en-US --accept-source-agreements --disable-interactivity --no-progress", 180000, ct: ct).ConfigureAwait(false);
         var listRows = WingetTableParser.Parse(listRes.StdOut);
         outcome.InstalledCount = listRows.Count;
         outcome.WingetMatchedCount = listRows.Count(r => r.Source == "winget" || r.Source == "msstore");
         if (listRows.Count == 0)
             outcome.Notices.Add("winget list 没有返回可解析的内容。" + FirstLine(listRes.StdErr));
+
+        var regEntries = await regTask.ConfigureAwait(false);
+        var portables = await portableTask.ConfigureAwait(false);
+        outcome.Portables = portables;
 
         // ---- 并集 ----
         var cands = new Dictionary<string, Candidate>(StringComparer.OrdinalIgnoreCase);
@@ -99,29 +128,90 @@ public static class ScanService
             }
         }
 
-        progress?.Invoke(new ScanProgress { Stage = "正在读取系统安装记录…" });
-        var regEntries = RegistryService.EnumerateInstalled();
-
-        // ---- 联网复核 winget 仓库清单 ----
-        if (deepCheck && cands.Count > 0)
+        // ---- 预筛：属于绿色版目录 / 僵尸卸载记录的候选，在耗时的联网仓库回查前就过滤掉 ----
+        progress?.Invoke(new ScanProgress { Stage = "正在核对正式安装记录与绿色版归属…" });
+        var preMatch = new Dictionary<string, (RegEntry? Reg, InstallProbeResult? Probe)>(StringComparer.OrdinalIgnoreCase);
+        var filteredCands = new List<Candidate>();
+        int skippedZombie = 0;
+        foreach (var c in cands.Values)
         {
-            var all = cands.Values.ToList();
+            ct.ThrowIfCancellationRequested();
+            var reg = RegistryService.Match(c.Name, c.Id, c.Version, regEntries);
+
+            // winget 官方 portable 包（ARP 标有 WinGetInstallerType=portable）由 winget 托管更新，保留在更新流
+            if (reg != null && reg.IsWingetPortable)
+            {
+                preMatch[c.Id] = (reg, null);
+                filteredCands.Add(c);
+                continue;
+            }
+
+            // 已有有效正式安装：归入正式安装更新流，版本溯源以该 ARP 为中心
+            if (reg != null && reg.IsTraditionalInstalled)
+            {
+                preMatch[c.Id] = (reg, null);
+                filteredCands.Add(c);
+                continue;
+            }
+
+            // 没有有效正式安装支撑：探测路径是否与识别出的绿色版目录重合
+            var probe = AppVersionProbe.Probe(reg, c.Name, c.Id);
+            preMatch[c.Id] = (reg, probe);
+
+            var pHit = portables.FirstOrDefault(p => MatchesPortablePaths(probe.InstallDir, probe.MainExePath, p));
+            if (pHit != null)
+            {
+                outcome.SkippedForPortable.Add($"{c.Name}（位于绿色版目录 {pHit.DirPath}）");
+                continue;
+            }
+
+            // 僵尸 ARP 严格判据：卸载程序本身（或 MSI 产品登记）已经不存在，且磁盘上也找不到程序本体。
+            // 绝不因“安装目录难定位”（如共享运行时/驱动/Package Cache 型 Burn 包）就把卸载器仍在的正常软件当僵尸跳过。
+            bool uninstallerDead = reg != null && (reg.IsMsi
+                ? !reg.IsMsiAlive
+                : (reg.UninstallerExe.Length > 0 && !reg.UninstallerExists));
+            bool hasLiveEvidence = (probe.InstallDir.Length > 0 && Directory.Exists(probe.InstallDir))
+                || (probe.MainExePath.Length > 0 && File.Exists(probe.MainExePath));
+            if (reg != null && !reg.HasValidInstallRegistration && uninstallerDead && !hasLiveEvidence
+                && !c.Id.StartsWith("MSIX\\", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(c.Source, "msstore", StringComparison.OrdinalIgnoreCase))
+            {
+                skippedZombie++;
+                continue;
+            }
+
+            filteredCands.Add(c);
+        }
+        if (skippedZombie > 0)
+            outcome.Notices.Add($"已自动跳过 {skippedZombie} 项系统卸载列表中残留的失效记录（卸载程序与程序本体均已不存在）。");
+
+        // ---- 联网复核 winget 仓库清单（只对正式安装候选回查；限流 3 并发并加锁写缓存） ----
+        if (deepCheck && filteredCands.Count > 0)
+        {
+            var all = filteredCands.ToList();
             int done = 0, total = all.Count;
             progress?.Invoke(new ScanProgress { Stage = "正在回查 winget 仓库清单…", Current = 0, Total = total });
             var cache = Storage.LoadManifestCache();
             bool dirty = false;
-            using var sem = new SemaphoreSlim(6);
+            var cacheLock = new object();
+            using var sem = new SemaphoreSlim(4, 4);
             var tasks = all.Select(async c =>
             {
                 await sem.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
                     string key = (c.Id + "|" + c.Available).ToLowerInvariant();
-                    if (cache.TryGetValue(key, out var cached) && (DateTime.Now - cached.FetchedAt).TotalHours < 12)
+                    ManifestInfo? hit = null;
+                    lock (cacheLock)
                     {
-                        c.Manifest = cached;
+                        if (cache.TryGetValue(key, out var cached) && (DateTime.Now - cached.FetchedAt).TotalHours < 12 && !string.IsNullOrWhiteSpace(cached.Description))
+                            hit = cached;
                     }
-                    else
+                    if (hit != null)
+                    {
+                        c.Manifest = hit;
+                    }
+                    else if (!c.Id.StartsWith("ARP\\", StringComparison.OrdinalIgnoreCase))
                     {
                         var args = $"show --id \"{c.Id}\" --exact --output-locale en-US --accept-source-agreements --disable-interactivity --no-progress";
                         if (string.Equals(c.Source, "msstore", StringComparison.OrdinalIgnoreCase)) args += " --source msstore";
@@ -129,7 +219,15 @@ public static class ScanService
                         {
                             var res = await WingetRunner.RunAsync(args, 30000, ct: ct).ConfigureAwait(false);
                             var info = WingetShowParser.Parse(res.StdOut);
-                            if (info != null) { c.Manifest = info; cache[key] = info; dirty = true; }
+                            if (info != null)
+                            {
+                                c.Manifest = info;
+                                lock (cacheLock)
+                                {
+                                    cache[key] = info;
+                                    dirty = true;
+                                }
+                            }
                         }
                         catch { }
                     }
@@ -143,59 +241,82 @@ public static class ScanService
             }).ToList();
             await Task.WhenAll(tasks).ConfigureAwait(false);
             if (dirty) { try { Storage.SaveManifestCache(cache); } catch { } }
-            int failed = cands.Values.Count(c => c.Manifest == null);
+            int failed = filteredCands.Count(c => c.Manifest == null && !c.Id.StartsWith("ARP\\", StringComparison.OrdinalIgnoreCase));
             if (failed > 0) outcome.Notices.Add($"有 {failed} 项未能完成仓库清单回查，已按本地清单判定。");
         }
 
-        // ---- 逐项核验 ----
+        // ---- 并行逐项核验（复用已探测结果，不重复做磁盘 IO；结果按下标写回数组保证顺序确定） ----
         progress?.Invoke(new ScanProgress { Stage = "正在溯源实际安装版本（应用清单 / 热更新状态 / 程序文件 / 注册表）…" });
-        var items = new List<UpdateItem>();
-        foreach (var c in cands.Values)
-        {
-            ct.ThrowIfCancellationRequested();
-            items.Add(Classify(c, regEntries));
-        }
-        outcome.Items = items.OrderBy(i => (int)i.Status).ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-
-        // ---- 绿色版 / 便携版识别（不需要更新，从更新清单中跳过） ----
-        progress?.Invoke(new ScanProgress { Stage = "正在识别绿色版与便携软件…" });
-        try
-        {
-            var portables = PortableDetector.Detect(listRows, regEntries, s => progress?.Invoke(new ScanProgress { Stage = "正在识别绿色版与便携软件…", Detail = s }), ct);
-            outcome.Portables = portables;
-            // 若某个候选软件其实位于绿色版目录，直接跳过，不列入任何更新分类
-            var kept = new List<UpdateItem>();
-            foreach (var it in outcome.Items)
+        var listCands = filteredCands.ToList();
+        var results = new UpdateItem[listCands.Count];
+        Parallel.For(0, listCands.Count,
+            new ParallelOptions { MaxDegreeOfParallelism = Math.Min(4, Math.Max(2, Environment.ProcessorCount)), CancellationToken = ct },
+            i =>
             {
-                var hit = portables.FirstOrDefault(p => MatchesPortable(it, p));
-                if (hit != null) outcome.SkippedForPortable.Add($"{it.Name}（{hit.DirPath}）");
-                else kept.Add(it);
+                var c = listCands[i];
+                preMatch.TryGetValue(c.Id, out var pm);
+                results[i] = Classify(c, regEntries, pm.Reg, pm.Probe, true);
+            });
+        outcome.Items = results.OrderBy(i => (int)i.Status).ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+        // ---- 兜底防线：最终确认没有任何绿色版目录中的项留在 outcome.Items（即可更新列表数据源）中 ----
+        var kept = new List<UpdateItem>();
+        foreach (var it in outcome.Items)
+        {
+            var hit = portables.FirstOrDefault(p => MatchesPortable(it, p));
+            if (hit != null)
+            {
+                string msg = $"{it.Name}（{hit.DirPath}）";
+                if (!outcome.SkippedForPortable.Contains(msg)) outcome.SkippedForPortable.Add(msg);
             }
-            if (outcome.SkippedForPortable.Count > 0) outcome.Items = kept;
+            else kept.Add(it);
         }
-        catch (OperationCanceledException) { throw; }
-        catch { }
+        outcome.Items = kept;
 
         outcome.ScanTime = DateTime.Now;
         return outcome;
     }
 
     public static bool MatchesPortable(UpdateItem item, PortableItem p)
+        => MatchesPortablePaths(item.InstallDir, string.IsNullOrEmpty(item.FilePath) ? item.IconPath : item.FilePath, p);
+
+    private static bool MatchesPortablePaths(string? installDir, string? filePath, PortableItem p)
     {
-        if (!string.IsNullOrEmpty(item.InstallDir) && !string.IsNullOrEmpty(p.DirPath))
+        string pDirRaw = p.DirPath ?? "";
+        if (pDirRaw.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(pDirRaw))
+            pDirRaw = Path.GetDirectoryName(pDirRaw) ?? pDirRaw;
+        string pDir = PortableRules.ResolveRealPath(pDirRaw).TrimEnd('\\');
+        string pExe = PortableRules.ResolveRealPath(p.ExePath ?? "");
+
+        if (!string.IsNullOrEmpty(filePath))
         {
-            var a = item.InstallDir.TrimEnd('\\');
-            var b = p.DirPath.TrimEnd('\\');
-            if (a.Equals(b, StringComparison.OrdinalIgnoreCase)
-                || a.StartsWith(b + "\\", StringComparison.OrdinalIgnoreCase)
-                || b.StartsWith(a + "\\", StringComparison.OrdinalIgnoreCase)) return true;
+            string fp = PortableRules.ResolveRealPath(filePath);
+            if (pExe.Length > 3 && fp.Equals(pExe, StringComparison.OrdinalIgnoreCase)) return true;
+            if (pDir.Length > 3 && fp.StartsWith(pDir + "\\", StringComparison.OrdinalIgnoreCase)) return true;
         }
-        if (!string.IsNullOrEmpty(item.FilePath) && !string.IsNullOrEmpty(p.ExePath)
-            && item.FilePath.Equals(p.ExePath, StringComparison.OrdinalIgnoreCase)) return true;
+        if (!string.IsNullOrEmpty(installDir) && pDir.Length > 3)
+        {
+            string idir = PortableRules.ResolveRealPath(installDir).TrimEnd('\\');
+            if (idir.Length > 3 && (idir.Equals(pDir, StringComparison.OrdinalIgnoreCase)
+                || idir.StartsWith(pDir + "\\", StringComparison.OrdinalIgnoreCase)
+                || pDir.StartsWith(idir + "\\", StringComparison.OrdinalIgnoreCase)))
+                return true;
+        }
         return false;
     }
 
-    private static UpdateItem Classify(Candidate c, List<RegEntry> regEntries)
+    /// <summary>
+    /// 商店源（msstore）升级只能作用于 Microsoft Store 安装的包；若候选匹配到的是桌面卸载注册表中的本地安装项（Inno/NSIS/MSI 等），
+    /// 则是商店源错误关联了桌面版（如桌面 Inno 版 VS Code 被配到商店 XP9KHM4BK9FZ7Q），对其执行 --source msstore 必失败。
+    /// </summary>
+    public static bool IsMsStoreMislinkedToDesktop(string? source, RegEntry? reg)
+    {
+        if (!string.Equals(source, "msstore", StringComparison.OrdinalIgnoreCase)) return false;
+        if (reg == null || !reg.HasValidInstallRegistration) return false;
+        return !reg.KeyPath.Contains("MSIX", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static UpdateItem Classify(Candidate c, List<RegEntry> regEntries, RegEntry? preReg = null, InstallProbeResult? preProbe = null, bool preMatched = false)
     {
         var item = new UpdateItem
         {
@@ -231,8 +352,8 @@ public static class ScanService
         }
 
         // ---------- 实际安装版本溯源 ----------
-        var reg = RegistryService.Match(c.Name, c.Id, c.Version, regEntries);
-        var probe = AppVersionProbe.Probe(reg, c.Name, c.Id);
+        var reg = preMatched ? preReg : RegistryService.Match(c.Name, c.Id, c.Version, regEntries);
+        var probe = preProbe ?? AppVersionProbe.Probe(reg, c.Name, c.Id);
         item.RegistryVersion = reg?.DisplayVersion ?? "";
         item.RegistryPath = reg?.KeyPath ?? "";
         item.FileVersion = probe.MainExeVersion;
@@ -272,14 +393,37 @@ public static class ScanService
             decision = (VerifyStatus.Uncertain,
                 $"程序文件 {probe.MainExeName} 的修改日期为 {exeDate}，晚于清单版本 {item.AvailableVersion} 的发布日期 {rel}，但文件版本号 {probe.MainExeVersion} 却小于清单版本号 —— 两边的版本编号体系可能不一致，无法确认是否真的落后，建议打开软件查看“关于/版本”页确认。");
         }
+        // .NET 共享运行时已并存更高补丁版本（如 10.0.16 与 10.0.2 目录共存，应用默认自动前滚使用 10.0.16）
+        if (decision.status == VerifyStatus.Intercepted && eff != null && eff.Label.StartsWith(".NET 运行时共享框架", StringComparison.Ordinal))
+        {
+            string regV = item.RegistryVersion.Length > 0 ? item.RegistryVersion : installed;
+            if (!regV.Equals(installed, StringComparison.OrdinalIgnoreCase))
+                decision = (VerifyStatus.Intercepted,
+                    $"本机 .NET 共享运行时目录中已安装 {installed}（{eff.Detail}）。当前登记的 {regV} 只是并存的旧版本目录，按 .NET 默认版本前滚机制应用会自动使用 {installed}，无需重复安装 —— winget 误报已拦截。");
+        }
         item.Status = decision.status;
         item.StatusReason = decision.reason;
         // 已拦截 + 注册表登记的版本号比实际版本旧 → 可以一键把正确的版本号写回登记项，让 winget 不再误报
+        // （排除 .NET 并存共享目录场景：那种场景不应篡改旧版本子项的 ARP 登记）
         item.NeedsRepair = decision.status == VerifyStatus.Intercepted
             && eff != null
+            && !eff.Label.StartsWith(".NET 运行时共享框架", StringComparison.Ordinal)
             && !string.IsNullOrEmpty(item.RegistryPath)
             && VersionMath.LooksLikeVersion(item.RegistryVersion)
             && VersionMath.TryCompare(item.RegistryVersion, installed, out int regCmp) && regCmp < 0;
+
+        if (WingetShowParser.IsFalsePositiveNote(c.Manifest?.Description))
+        {
+            item.Status = VerifyStatus.Intercepted;
+            item.NeedsRepair = false;
+            item.StatusReason = "winget 官方清单描述中已明确声明：将该旧版本（Legacy）列作新版的更新属于误报（false positive）。本机已是新版自更新版本，覆盖安装会导致降级，已拦截。";
+        }
+        else if (IsMsStoreMislinkedToDesktop(c.Source, reg))
+        {
+            item.Status = VerifyStatus.Intercepted;
+            item.NeedsRepair = false;
+            item.StatusReason = "本机为桌面安装版（非 Microsoft Store 安装），但候选来自商店 msstore 源；商店源升级命令无法作用于当前桌面安装，已拦截避免升级失败。可通过软件内置更新或官网桌面安装包升级。";
+        }
 
         // ---------- 证据链 ----------
         ev.Add($"检测来源：{item.DetectedFrom}");

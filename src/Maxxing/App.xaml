@@ -483,37 +483,46 @@
 
         <!-- ============ 侧边栏导航项 ============ -->
         <Style x:Key="NavGroupLabel" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="{StaticResource FontSizeMicro}"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Foreground" Value="{StaticResource TextTertiaryBrush}"/>
-            <Setter Property="Margin" Value="24,8,0,2"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="#73819E"/>
+            <Setter Property="Margin" Value="22,10,0,4"/>
         </Style>
 
         <Style x:Key="NavRadio" TargetType="RadioButton">
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
-            <Setter Property="FontSize" Value="{StaticResource FontSizeBody}"/>
-            <Setter Property="Margin" Value="12,1"/>
+            <Setter Property="Foreground" Value="#344363"/>
+            <Setter Property="FontSize" Value="15.5"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Margin" Value="12,1.5"/>
             <Setter Property="GroupName" Value="Nav"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="bd" Background="Transparent" CornerRadius="{StaticResource RadiusMd}" Padding="12,6">
+                        <Border x:Name="bd" Background="Transparent" CornerRadius="{StaticResource RadiusMd}" Padding="11,7">
                             <Grid>
                                 <Border x:Name="hoverBg" Background="#142F6BFF" CornerRadius="{StaticResource RadiusMd}" Margin="-12,-6" Opacity="0"/>
                                 <Border x:Name="selBg" Background="{DynamicResource NavSelectedBrush}" CornerRadius="{StaticResource RadiusMd}" Margin="-12,-6" Opacity="0"/>
-                                <Border x:Name="accent" Width="3" Height="16" CornerRadius="1.5" Background="{StaticResource BrandBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-6,0,0,0" Opacity="0" RenderTransformOrigin="0.5,0.5">
+                                <Border x:Name="accent" Width="3.5" Height="20" CornerRadius="1.5" Background="{StaticResource BrandBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-6,0,0,0" Opacity="0" RenderTransformOrigin="0.5,0.5">
                                     <Border.RenderTransform><ScaleTransform x:Name="accentScale" ScaleX="1" ScaleY="0.45"/></Border.RenderTransform>
                                 </Border>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="28"/>
+                                        <ColumnDefinition Width="40"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="ico" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" FontFamily="{StaticResource FontFamilyIcon}" FontSize="16" Foreground="{StaticResource TextTertiaryBrush}" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
-                                        <TextBlock.RenderTransform><ScaleTransform x:Name="icoScale" ScaleX="1" ScaleY="1"/></TextBlock.RenderTransform>
-                                    </TextBlock>
+                                    <Grid VerticalAlignment="Center" HorizontalAlignment="Left" RenderTransformOrigin="0.5,0.5">
+                                        <Grid.RenderTransform><ScaleTransform x:Name="icoScale" ScaleX="1" ScaleY="1"/></Grid.RenderTransform>
+                                        <Border x:Name="iconTile" Width="30" Height="30" CornerRadius="9" Background="#EAF2FF" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                            <Grid>
+                                                <TextBlock x:Name="ico" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" FontFamily="{StaticResource FontFamilyIcon}" FontSize="16" Visibility="Collapsed"/>
+                                                <Canvas x:Name="icoCanvas" Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <Canvas.RenderTransform><ScaleTransform ScaleX="0.74" ScaleY="0.74"/></Canvas.RenderTransform>
+                                                </Canvas>
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
                                     <ContentPresenter Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
                                 </Grid>
                             </Grid>

@@ -61,6 +61,8 @@ public partial class MainWindow : Window
     private bool _loaded;
     private TrayIconService? _tray;
     private bool _allowExit;
+    private bool _sessionEnding;
+    private bool _closePromptInProgress;
     private bool _skipBoundsSave;
     private bool _trayTipShown;
     private bool _batteryPaused;
@@ -149,6 +151,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ApplyNavIcons();
+        Application.Current.SessionEnding += MainWindow_SessionEnding;
 #if DEV_EDITION
         ApplyDevEditionIcon();
         if (BtnDevResetSidebar != null) BtnDevResetSidebar.Visibility = Visibility.Visible;
@@ -170,7 +174,7 @@ public partial class MainWindow : Window
             UsageTimeService.Enabled = _settings.UsageTrackingEnabled;
             UsageTimeService.IdleSeconds = _settings.UsageIdleSeconds;
             string app = UsageTimeService.Tick();
-            UsageTimeService.SaveIfDue();
+            UsageTimeService.SaveIfDueInBackground();
             if (NavTimeUse?.IsChecked == true)
             {
                 TimeLiveText.Text = !UsageTimeService.Enabled
@@ -421,8 +425,17 @@ public partial class MainWindow : Window
             base.OnClosing(e);
             return;
         }
+        if (_sessionEnding) _allowExit = true;
         if (!_allowExit)
         {
+            // 首次点击 ×：像 QQ 一样先询问「最小化到托盘 / 直接退出」，支持勾选不再提醒
+            if (!_closePromptInProgress && _settings != null && !_settings.CloseActionPrompted)
+            {
+                e.Cancel = true;
+                try { ShowMainWindow(); } catch { }
+                PromptCloseActionAndApply();
+                return;
+            }
             if (string.Equals(_settings?.CloseAction, "exit", StringComparison.OrdinalIgnoreCase))
             {
                 _allowExit = true;
@@ -442,6 +455,51 @@ public partial class MainWindow : Window
         _tray = null;
         base.OnClosing(e);
         if (_allowExit && !IsUiTestProcess) SaveWindowBounds();
+    }
+
+    private void MainWindow_SessionEnding(object? sender, SessionEndingCancelEventArgs e)
+    {
+        // 系统关机/注销时绝不弹模态框或拦截关闭，直接标记允许退出
+        _sessionEnding = true;
+        _allowExit = true;
+    }
+
+    private void PromptCloseActionAndApply()
+    {
+        if (_closePromptInProgress || _settings == null) return;
+        _closePromptInProgress = true;
+        try
+        {
+            var res = AppDialog.PromptCloseAction(this, _settings.CloseAction);
+            if (!res.Confirmed)
+            {
+                ShowMainWindow();
+                return;
+            }
+            _settings.CloseAction = res.Action == "exit" ? "exit" : "tray";
+            if (res.DontAskAgain) _settings.CloseActionPrompted = true;
+            Storage.SaveSettings(_settings);
+            SyncCloseActionRadios();
+
+            if (_settings.CloseAction == "exit")
+            {
+                _allowExit = true;
+                try { _tray?.Dispose(); } catch { }
+                _tray = null;
+                AutoSaveLayoutOnExit();
+                SaveWindowBounds();
+                Close();
+            }
+            else
+            {
+                HideToTray();
+            }
+        }
+        catch
+        {
+            try { ShowMainWindow(); } catch { }
+        }
+        finally { _closePromptInProgress = false; }
     }
 
     private void InitTray()
@@ -695,7 +753,7 @@ public partial class MainWindow : Window
             {
                 (NavOverview, "总览"), (NavVerified, "可更新"),
                 (NavHistory, "更新记录"), (NavGreen, "绿色版"), (NavPicks, "软件推荐"), (NavBattery, "外设电量"),
-                (NavTodo, "待办记事"), (NavRelease, "解除占用"), (NavLayout, "桌面布局"), (NavUsage, "AI 额度"), (NavTimeUse, "使用时长"),
+                (NavTodo, "待办记事"), (NavRelease, "解除占用"), (NavLayout, "桌面布局"), (NavUsage, "AI 额度"), (NavFreeTier, "AI额度白嫖榜"), (NavTimeUse, "使用时长"),
                 (NavSettings, "设置"), (NavAbout, "关于")
             };
             foreach (var (rb, tip) in navItems)
@@ -704,6 +762,8 @@ public partial class MainWindow : Window
                 rb.Style = compact ? compactNav : normalNav;
                 rb.ToolTip = compact ? tip : null;
             }
+            ApplyNavIcons();
+
 
             BtnDevResetSidebar.Visibility = compact ? Visibility.Collapsed : _devResetWideVisibility;
             TopBarRow.Height = new GridLength(compact ? 38 : 50);
@@ -1239,6 +1299,7 @@ public partial class MainWindow : Window
         if (sender is FrameworkElement fe && fe.Tag is string tag)
         {
             _settings.CloseAction = tag == "exit" ? "exit" : "tray";
+            _settings.CloseActionPrompted = true;
             Storage.SaveSettings(_settings);
         }
     }
@@ -1395,7 +1456,6 @@ public partial class MainWindow : Window
 
     private void ApplyOutcome(ScanOutcome outcome, bool recordSnapshot = true)
     {
-        var prevSnapshot = recordSnapshot ? Storage.LoadLastScan() : null;
         _outcome = outcome;
         foreach (var it in outcome.Items)
         {
@@ -1480,17 +1540,11 @@ public partial class MainWindow : Window
         UpdateSelectionUi();
         RefreshReleaseQuickChips();
 
-        // 与上次扫描对比，解释“为什么这次少了几项 / 多了几项”，并保存本次快照。
+        // 保存本次扫描快照供后续比对（不再显示黄色对比横幅）。
         try
         {
             if (recordSnapshot)
             {
-                string diff = BuildScanDiff(prevSnapshot, outcome, _ignoredUpdateIds);
-                if (TxtScanDiff != null)
-                {
-                    TxtScanDiff.Text = diff;
-                    ScanDiffBanner.Visibility = string.IsNullOrEmpty(diff) ? Visibility.Collapsed : Visibility.Visible;
-                }
                 Storage.SaveScanSnapshot(new ScanSnapshot
                 {
                     Time = outcome.ScanTime,
@@ -1726,57 +1780,6 @@ public partial class MainWindow : Window
         }
         UpdateLeftoverBannerUi();
         ShowSnack($"已保留「{it.OldDir}」，之后不再提示");
-    }
-
-    /// <summary>把本次扫描和上次快照、以及上次扫描之后的成功更新记录做对比，生成一句人话解释。</summary>
-    private static string BuildScanDiff(ScanSnapshot? prev, ScanOutcome cur, HashSet<string> ignored)
-    {
-        if (prev == null || prev.Time == default) return "";
-        var curVer = cur.Items.Where(i => i.Status == VerifyStatus.Verified && !ignored.Contains(i.Id)).ToList();
-        var curById = curVer.ToDictionary(i => i.Id, StringComparer.OrdinalIgnoreCase);
-        var prevById = prev.Verified.Where(e => !string.IsNullOrEmpty(e.Id)).GroupBy(e => e.Id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-        var parts = new List<string>();
-
-        // 1) 上次扫描之后成功更新过的项（从历史记录取，最多 5 条）
-        try
-        {
-            var done = Storage.LoadHistory()
-                .Where(h => h.Success && h.Time > prev.Time && h.Time <= cur.ScanTime)
-                .GroupBy(h => h.Id, StringComparer.OrdinalIgnoreCase)
-                .Select(g => g.First())
-                .Take(5)
-                .ToList();
-            if (done.Count > 0)
-                parts.Add("之后已更新：" + string.Join("、", done.Select(h => string.IsNullOrWhiteSpace(h.ToVersion) ? h.Name : $"{h.Name}（{h.FromVersion}→{h.ToVersion}）")));
-        }
-        catch { }
-
-        // 2) 上次可更新、这次不再列为可更新（已是最新、被拦截或未列入）
-        var gone = prev.Verified.Where(e => !curById.ContainsKey(e.Id)).Select(e => e.Name).Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
-        if (gone.Count > 0)
-            parts.Add($"不再列为可更新：{JoinNames(gone)}");
-
-        // 3) 本次新进入可更新列表
-        var added = curVer.Where(i => !prevById.ContainsKey(i.Id)).Select(i => i.Name).Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
-        if (added.Count > 0)
-            parts.Add($"新进入可更新：{JoinNames(added)}");
-
-        // 4) 同一软件版本发生变化
-        var changed = curVer.Where(i => prevById.TryGetValue(i.Id, out var p) && (!string.Equals(p.From, i.InstalledVersion, StringComparison.OrdinalIgnoreCase) || !string.Equals(p.To, i.AvailableVersion, StringComparison.OrdinalIgnoreCase)))
-            .Select(i => $"{i.Name}（{prevById[i.Id].From}→{i.InstalledVersion}，可更新至 {i.AvailableVersion}）")
-            .Take(5).ToList();
-        if (changed.Count > 0)
-            parts.Add("版本变化：" + string.Join("、", changed));
-
-        if (parts.Count == 0) return "";
-        return $"对比上次扫描（{prev.Time:MM-dd HH:mm}）：" + string.Join("；", parts) + "。";
-    }
-
-    private static string JoinNames(List<string> names)
-    {
-        var distinct = names.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (distinct.Count <= 4) return string.Join("、", distinct);
-        return string.Join("、", distinct.Take(4)) + $" 等 {distinct.Count} 项";
     }
 
     // ==================== 未扫描时的空状态 ====================
@@ -5261,121 +5264,152 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         TxtPicksHint.Text = $"当前筛选：{_pickCategory}（{shown.Count} 款）· 「一键安装」会先让你选择安装盘和目录，也可点「官网」自行下载"
                             + (_picksScanSummary.Length > 0 ? $" · 扫描范围：{_picksScanSummary}" : "")
                             + $" · {DateTime.Now:HH:mm:ss}";
-        if (TxtPicksChip != null)
-            TxtPicksChip.Text = $"{_picksAll.Count} 款工具 · 已装 {installed} 款";
         PicksListPanel.Children.Clear();
         foreach (var app in shown) PicksListPanel.Children.Add(BuildPickCard(app));
     }
 
     private Border BuildPickCard(RecommendedApp app)
     {
-        var card = new Border { Margin = new Thickness(6, 6, 6, 6), Padding = new Thickness(18, 16, 18, 14), MinHeight = 216 };
+        var card = new Border
+        {
+            Margin = new Thickness(7),
+            Padding = new Thickness(22, 20, 22, 20),
+            MinHeight = 258,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
         card.SetResourceReference(Border.StyleProperty, "GlassCard");
+        card.Background = Brushes.White;
 
-        var root = new StackPanel();
-        var head = new Grid();
-        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var outer = new Grid { VerticalAlignment = VerticalAlignment.Stretch };
+        var body = new Grid { VerticalAlignment = VerticalAlignment.Stretch };
+        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
+        // 1) 大图标居中放在圆角柔光底座上
         var iconSource = PickIcons.Load(app.Id)
                          ?? IconService.GetIcon(app.InstalledPath)
                          ?? IconService.GetGenericAppIcon();
-        var tile = new Border
+        var iconImg = new Image { Source = iconSource, Width = 64, Height = 64, Stretch = Stretch.Uniform };
+        RenderOptions.SetBitmapScalingMode(iconImg, BitmapScalingMode.HighQuality);
+        var iconBox = new Border
         {
-            Width = 46, Height = 46, CornerRadius = UiTokens.RadiusMd,
-            Background = new SolidColorBrush(Color.FromRgb(243, 246, 253)),
-            Child = new Image { Source = iconSource, Width = 36, Height = 36, Stretch = Stretch.Uniform },
+            Width = 92, Height = 92, CornerRadius = new CornerRadius(24),
+            Background = new SolidColorBrush(Color.FromRgb(246, 248, 253)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(233, 238, 248)),
+            BorderThickness = new Thickness(1),
+            Child = iconImg, HorizontalAlignment = HorizontalAlignment.Center,
         };
-        RenderOptions.SetBitmapScalingMode((Image)tile.Child, BitmapScalingMode.HighQuality);
-        Grid.SetColumn(tile, 0);
-        head.Children.Add(tile);
 
-        var titleBox = new StackPanel { Margin = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-        titleBox.Children.Add(new TextBlock { Text = app.Name, FontSize = UiTokens.Title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-        string subLine = app.SubLine;
-        titleBox.Children.Add(new TextBlock { Text = subLine, FontSize = UiTokens.Caption, Foreground = Brush("#8A97AD"), Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap, ToolTip = app.VersionLine });
-        Grid.SetColumn(titleBox, 1);
-        head.Children.Add(titleBox);
+        var iconPanel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
+        iconPanel.Children.Add(iconBox);
 
-        // 未安装的不再显示「未安装 · 值得一试」标签；仅已安装软件在右上角标绿色版本号。
+        var nameRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) };
+        nameRow.Children.Add(new TextBlock
+        {
+            Text = app.Name, FontSize = 20, FontWeight = FontWeights.SemiBold,
+            Foreground = Brush("#1F2B44"), TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 265, VerticalAlignment = VerticalAlignment.Center, ToolTip = app.Name,
+        });
+        if (app.HasRisk)
+        {
+            bool high = app.RiskLevel == "高";
+            nameRow.Children.Add(new Border
+            {
+                Width = 21, Height = 21, CornerRadius = new CornerRadius(10.5),
+                Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                Background = new SolidColorBrush(high ? Color.FromRgb(253, 232, 234) : Color.FromRgb(255, 241, 217)),
+                ToolTip = "⚠ " + app.RiskBadgeText + "\n（完整风险说明见悬浮提示；点击安装前仍会弹窗确认）",
+                Child = new TextBlock
+                {
+                    Text = "!", FontSize = 13, FontWeight = FontWeights.Bold,
+                    Foreground = new SolidColorBrush(high ? Color.FromRgb(0xC9, 0x3B, 0x48) : Color.FromRgb(0xB8, 0x6E, 0x00)),
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                },
+            });
+        }
+        iconPanel.Children.Add(nameRow);
+        body.Children.Add(iconPanel);
+
+        // 2) 一行介绍（完整描述、版本、发布者、许可、分类全部放进悬浮 ToolTip，不占卡片版面）
+        string oneLine = !string.IsNullOrWhiteSpace(app.Tagline) ? app.Tagline.Trim() : app.Description;
+        var tipLines = new List<string>();
+        if (!string.IsNullOrWhiteSpace(app.Description)) tipLines.Add(app.Description);
+        if (!string.IsNullOrWhiteSpace(app.VersionLine)) tipLines.Add(app.VersionLine);
+        if (!string.IsNullOrWhiteSpace(app.SubLine)) tipLines.Add(app.SubLine);
+        if (!string.IsNullOrWhiteSpace(app.InfoLine)) tipLines.Add(app.InfoLine);
+        if (app.HasRisk) tipLines.Add("风险提示：" + app.RiskBadgeText);
+        var intro = new TextBlock
+        {
+            Text = oneLine, FontSize = 14.5, Foreground = Brush("#4F5F7D"),
+            TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.NoWrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(4, 10, 4, 0),
+            ToolTip = string.Join("\n\n", tipLines),
+        };
+        intro.Margin = new Thickness(4, 10, 4, 0);
+        iconPanel.Children.Add(intro);
+
+        // 3) 底部按钮横向平分撑满卡片宽度
+        var actions = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 16, 0, 0) };
+        bool showInstall = app.WingetId.Length > 0;
+        if (showInstall)
+        {
+            actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+            actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var btnInstall = new Button
+            {
+                Content = "一键安装", Height = 42, Padding = new Thickness(6, 0, 6, 0), FontSize = 14.5,
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
+                ToolTip = (app.IsInstalled ? "本机已安装（右上角绿标为当前版本）：再次安装会先经过 winget 已装/升级检测。\n" : "") + (app.HasRisk ? "注意：" + app.RiskBadgeText + "（点击后会先确认）\n" : "") + "选择安装盘后通过 winget 官方源安装：" + app.WingetId,
+            };
+            btnInstall.SetResourceReference(Button.StyleProperty, "SmallPrimaryButton");
+            btnInstall.Click += async (_, _) => await RunPickInstallAsync(app, btnInstall);
+            Grid.SetColumn(btnInstall, 0);
+            actions.Children.Add(btnInstall);
+        }
+
+        var btnSite = new Button
+        {
+            Content = "官网", Height = 42, Padding = new Thickness(6, 0, 6, 0), FontSize = 14.5,
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
+        };
+        btnSite.SetResourceReference(Button.StyleProperty, "SmallGhostButton");
+        btnSite.Click += (_, _) => OpenUrl(app.OfficialUrl);
+        if (showInstall) Grid.SetColumn(btnSite, 2);
+        else { btnSite.HorizontalAlignment = HorizontalAlignment.Center; btnSite.Width = 200; }
+        actions.Children.Add(btnSite);
+
+        Grid.SetRow(actions, 2);
+        body.Children.Add(actions);
+        outer.Children.Add(body);
+
+        // 右上角绿色已安装版本小胶囊（叠放显示，不影响中央对齐）
         if (app.IsInstalled)
         {
             var state = new Border
             {
-                Background = new SolidColorBrush(Color.FromRgb(226, 246, 238)),
-                CornerRadius = UiTokens.RadiusSm, Padding = new Thickness(8, 3, 8, 3), VerticalAlignment = VerticalAlignment.Top
+                Background = new SolidColorBrush(Color.FromRgb(230, 247, 239)),
+                CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 3, 8, 3),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, -10, -8, 0), ToolTip = app.VersionLine,
             };
             state.Child = new TextBlock
             {
                 Text = app.InstalledVersion.Length > 0 ? "v" + app.InstalledVersion : "已安装",
-                FontSize = UiTokens.Micro, FontWeight = FontWeights.SemiBold,
+                FontSize = 12, FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(Color.FromRgb(14, 143, 99)),
-                ToolTip = app.VersionLine
             };
-            Grid.SetColumn(state, 2);
-            head.Children.Add(state);
-        }
-        root.Children.Add(head);
-
-        root.Children.Add(new TextBlock
-        {
-            Text = app.Tagline, FontSize = UiTokens.Body, FontWeight = FontWeights.SemiBold, Foreground = Brush("#33415E"),
-            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0)
-        });
-        root.Children.Add(new TextBlock
-        {
-            Text = app.Description, FontSize = UiTokens.Caption, Foreground = Brush("#5F6E8C"), TextWrapping = TextWrapping.Wrap,
-            LineHeight = 19, Margin = new Thickness(0, 5, 0, 0), MaxHeight = 96
-        });
-
-        if (app.InfoLine.Length > 0)
-        {
-            root.Children.Add(new TextBlock
-            {
-                Text = app.InfoLine, FontSize = UiTokens.Micro, Foreground = Brush("#7F8CA6"), TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 7, 0, 0), ToolTip = app.InfoLine
-            });
-        }
-        if (app.HasRisk)
-        {
-            bool high = app.RiskLevel == "高";
-            root.Children.Add(new Border
-            {
-                CornerRadius = UiTokens.RadiusSm, Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 7, 0, 0),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Background = new SolidColorBrush(high ? Color.FromRgb(253, 232, 234) : Color.FromRgb(255, 241, 217)),
-                Child = new TextBlock
-                {
-                    Text = "⚠ " + app.RiskBadgeText, FontSize = UiTokens.Micro, FontWeight = FontWeights.SemiBold,
-                    Foreground = new SolidColorBrush(high ? Color.FromRgb(0xC9, 0x3B, 0x48) : Color.FromRgb(0xB8, 0x6E, 0x00)),
-                    TextWrapping = TextWrapping.Wrap
-                }
-            });
+            outer.Children.Add(state);
         }
 
-        var actions = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-        if (!app.IsInstalled && app.WingetId.Length > 0)
-        {
-            var btnInstall = new Button
-            {
-                Content = app.HasRisk ? "⚠ 一键安装" : "一键安装",
-                Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 6, 6),
-                ToolTip = "先选择安装在哪个盘和文件夹，再通过 winget 官方源安装：" + app.WingetId,
-            };
-            btnInstall.SetResourceReference(Button.StyleProperty, "SmallPrimaryButton");
-            btnInstall.Click += async (_, _) => await RunPickInstallAsync(app, btnInstall);
-            actions.Children.Add(btnInstall);
-        }
-        var btnSite = new Button { Content = "官网", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 6, 6) };
-        btnSite.SetResourceReference(Button.StyleProperty, "SmallGhostButton");
-        btnSite.Click += (_, _) => OpenUrl(app.OfficialUrl);
-        actions.Children.Add(btnSite);
-        root.Children.Add(actions);
-        card.Child = root;
+        card.Child = outer;
         return card;
     }
-
     /// <summary>一键安装完整流程：弹选盘弹窗 → 建目录并带 --location 安装 → 装完核对实际落盘位置。</summary>
     private async Task RunPickInstallAsync(RecommendedApp app, Button btnInstall)
     {
@@ -5581,10 +5615,23 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
         catch { }
     }
 
+    private DateTime _lastTimerBaselinePollUtc = DateTime.MinValue;
+    private DateTime _lastDesktopIconChangeUtc = DateTime.UtcNow;
+
     private async Task UpdateLayoutBaselineAsync(bool force = false)
     {
         if (!_layoutUiReady || _layoutBusy || _layoutRestoring) return;
         if (!force && (DateTime.Now - _lastDisplayChange).TotalSeconds < 4.5) return;
+        if (!force)
+        {
+            // 后台自动基线自适应退避：只有 _layoutTimer 走这里（布局页打开/恢复/手动刷新均传 force:true 实时读取，不受影响）。
+            // 旧版即使最小化到托盘也每 3 秒对 100+ 桌面图标做约 600 次跨进程 SendMessage/RPM/WPM，是常驻后台 CPU 与句柄抖动源。
+            double minIntervalSec = NavLayout?.IsChecked == true && IsVisible
+                ? 4.5
+                : ((DateTime.UtcNow - _lastDesktopIconChangeUtc).TotalSeconds < 60 ? 12 : 45);
+            if ((DateTime.UtcNow - _lastTimerBaselinePollUtc).TotalSeconds < minIntervalSec) return;
+            _lastTimerBaselinePollUtc = DateTime.UtcNow;
+        }
         _layoutBusy = true;
         try
         {
@@ -5596,6 +5643,7 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
                 var existing = DesktopLayoutRules.FindBaselineForResolution(_layoutBaselines, r.ScreenWidth, r.ScreenHeight);
                 if (existing == null || !DesktopLayoutService.SamePositions(existing.Icons, r.Icons))
                 {
+                    _lastDesktopIconChangeUtc = DateTime.UtcNow;
                     var nb = new DesktopLayout
                     {
                         Id = $"auto-{r.ScreenWidth}x{r.ScreenHeight}",
@@ -5656,6 +5704,105 @@ private Border BuildBrandCard(PeripheralBrands.Group g, int threshold)
             : "还没有可撤销的恢复操作";
     }
 
+    private async Task<DesktopOrganizePlan?> BuildAutoOrganizePlanFromDesktopAsync()
+    {
+        var read = await Task.Run(() => DesktopLayoutService.ReadIcons());
+        if (!read.Success)
+        {
+            ShowLayoutBanner(false, string.IsNullOrWhiteSpace(read.Error) ? "读取当前桌面图标失败。" : read.Error);
+            return null;
+        }
+        _layoutCurrent = read;
+        UpdateLayoutStatusText();
+        var hints = await Task.Run(() => DesktopAutoOrganizer.BuildDesktopHints());
+        var plan = DesktopAutoOrganizer.CreatePlan(
+            read.Icons, read.ScreenWidth, read.ScreenHeight,
+            read.VirtualLeft, read.VirtualTop, read.VirtualWidth, read.VirtualHeight,
+            read.SpacingX, read.SpacingY, hints);
+        return plan;
+    }
+
+    private async void LayoutAutoOrganizePreview_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_layoutUiReady || _layoutRestoring || _layoutBusy) return;
+        if (TxtAutoOrganizePreview != null) TxtAutoOrganizePreview.Text = "正在读取当前桌面图标与文件类型并计算分组方案…";
+        try
+        {
+            var plan = await BuildAutoOrganizePlanFromDesktopAsync();
+            if (plan == null)
+            {
+                if (TxtAutoOrganizePreview != null) TxtAutoOrganizePreview.Text = "读取桌面图标失败，未生成整理方案。";
+                return;
+            }
+            if (!plan.Success)
+            {
+                if (TxtAutoOrganizePreview != null) TxtAutoOrganizePreview.Text = plan.Message;
+                ShowLayoutBanner(false, plan.Message);
+                return;
+            }
+            if (TxtAutoOrganizePreview != null)
+                TxtAutoOrganizePreview.Text = $"整理预览（共 {plan.Layout.Icons.Count} 个图标，其中 {plan.PinnedCount} 个系统图标原位不动）：\n" + plan.PreviewSummary
+                    + "\n\n确认后点击右上角「一键自动整理」执行；执行前会自动备份当前位置，不满意可一键撤销。";
+            ShowLayoutBanner(true, "已生成自动整理预览（尚未改动桌面），确认后点击「一键自动整理」即可应用。");
+        }
+        catch (Exception ex)
+        {
+            if (TxtAutoOrganizePreview != null) TxtAutoOrganizePreview.Text = "生成预览失败：" + ex.Message;
+        }
+    }
+
+    private async void LayoutAutoOrganizeRun_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_layoutUiReady || _layoutRestoring || _layoutBusy) return;
+        _layoutRestoring = true;
+        try
+        {
+            if (TxtAutoOrganizePreview != null) TxtAutoOrganizePreview.Text = "正在自动整理桌面：先备份当前位置快照，再按类别写入新坐标并回读验证…";
+            var plan = await BuildAutoOrganizePlanFromDesktopAsync();
+            if (plan == null || !plan.Success)
+            {
+                string msg = plan?.Message ?? "无法生成自动整理方案。";
+                if (TxtAutoOrganizePreview != null) TxtAutoOrganizePreview.Text = msg;
+                ShowLayoutBanner(false, msg);
+                return;
+            }
+
+            DesktopLayoutStore.SavePreRestoreSnapshot(new DesktopLayout
+            {
+                Id = "pre-restore",
+                Name = "自动整理前自动备份",
+                SavedAt = DateTime.Now,
+                ScreenWidth = _layoutCurrent.ScreenWidth,
+                ScreenHeight = _layoutCurrent.ScreenHeight,
+                SpacingX = _layoutCurrent.SpacingX,
+                SpacingY = _layoutCurrent.SpacingY,
+                IconSize = _layoutCurrent.IconSize,
+                Icons = _layoutCurrent.Icons,
+            });
+
+            ShowLayoutBanner(true, "正在按类别分组排列桌面图标（此电脑/回收站等保持原位）…");
+            var res = await Task.Run(() => DesktopLayoutService.Restore(plan.Layout, autoDisableAutoArrange: true));
+            _lastDisplayChange = DateTime.Now;
+            _layoutCurrent = await Task.Run(() => DesktopLayoutService.ReadIcons());
+            UpdateLayoutStatusText();
+            RenderLayoutList();
+            UpdateLayoutUndoButton();
+
+            if (TxtAutoOrganizePreview != null)
+                TxtAutoOrganizePreview.Text = plan.PreviewSummary + $"\n\n最近一次整理：{DateTime.Now:HH:mm:ss} 完成，{res.Message}";
+            ShowLayoutBanner(res.Success, "桌面自动整理：" + res.Message + "  如想还原，点击上方「撤销整理」或「撤销上次恢复」即可。");
+        }
+        catch (Exception ex)
+        {
+            if (TxtAutoOrganizePreview != null) TxtAutoOrganizePreview.Text = "自动整理失败：" + ex.Message;
+            ShowLayoutBanner(false, "自动整理桌面失败：" + ex.Message);
+        }
+        finally
+        {
+            _layoutRestoring = false;
+            UpdateLayoutUndoButton();
+        }
+    }
     private void RefreshLayoutPage()
     {
         if (ChkLayoutAuto != null) ChkLayoutAuto.IsChecked = _settings.DesktopAutoRestore;

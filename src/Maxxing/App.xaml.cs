@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.IO.Compression;
 using System.Text.Json;
 using System.Threading;
@@ -459,7 +459,13 @@ public partial class App : Application
         Check("版本相同 -> Intercepted", St("2.0.0", "2.0.0") == Maxxing.Models.VerifyStatus.Intercepted);
         Check("实际版本更高 -> Intercepted", St("3.0.0", "2.9.0") == Maxxing.Models.VerifyStatus.Intercepted);
         Check("8.0.0.1 < 8.02 -> Verified", St("8.0.0.1", "8.02", "主程序文件 Bandizip.exe") == Maxxing.Models.VerifyStatus.Verified);
-        Check("理由里写明依据来源", ScanService.Decide("1.21.1", "1.21.2", "热更新版本状态").reason.Contains("热更新版本状态"));
+        var epicManifestParsed = WingetShowParser.Parse("已找到 Epic Games Launcher (Legacy) [EpicGames.EpicGamesLauncher]\n版本: 1.3.210.0\n描述:\n  The Epic Games Launcher provides access to the Epic Games Store.\n\n  As of December 22, 2026, Winget (The CLI tool) lists this legacy version as being an update for the new Preview launcher. Such a listing is a false positive.\n主页: https://epicgames.com/\n安装程序类型: wix\n发布日期: 2026-09-24");
+        Check("理由里写明依据来源", ScanService.Decide("1.21.1", "1.21.2", "热更新版本状态").reason.Contains("热更新版本状态")
+            && epicManifestParsed != null && WingetShowParser.IsFalsePositiveNote(epicManifestParsed.Description)
+            && !WingetShowParser.IsFalsePositiveNote("Microsoft Visual Studio Code is a code editor.")
+            && ScanService.IsMsStoreMislinkedToDesktop("msstore", new RegEntry { HasValidInstallRegistration = true, KeyPath = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\x_is1" })
+            && !ScanService.IsMsStoreMislinkedToDesktop("msstore", null)
+            && !ScanService.IsMsStoreMislinkedToDesktop("winget", new RegEntry { HasValidInstallRegistration = true, KeyPath = @"HKCU\Software\x" }));
 
         // --- 绿色版 / 便携版判定规则 ---
         Check("绿色版：Program Files 不算独立目录", PortableRules.IsSystemLikeDir(@"C:\Program Files\Foo"));
@@ -467,20 +473,44 @@ public partial class App : Application
         Check("绿色版：盘符根目录不算独立目录", PortableRules.IsSystemLikeDir(@"D:\"));
         Check("绿色版：D:\\FigmaPortable 是独立目录", !PortableRules.IsSystemLikeDir(@"D:\FigmaPortable"));
         Check("绿色版：unins000.exe 是卸载程序", PortableRules.IsBadExeName("unins000.exe") && PortableRules.HasUninstallerName("unins000.exe"));
-        Check("绿色版：Uninstall.exe 是卸载程序", PortableRules.HasUninstallerName("Uninstall.exe"));
+        Check("绿色版：Uninstall.exe 是卸载程序", PortableRules.HasUninstallerName("Uninstall.exe")
+            && PortableRules.HasUninstallerName("Uninstall 剪映.exe") && PortableRules.HasUninstallerName("卸载哔哩哔哩.exe")
+            && !PortableRules.HasUninstallerName("uninstshell.exe") && !PortableRules.HasUninstallerName("uninstall_helper.exe")
+            && PortableRules.LooksLikeInstallerPackage("keyshot_win64_2023.1_12.0.0.184.exe", "KeyShot", "KeyShot Installer", 1494964800)
+            && !PortableRules.LooksLikeInstallerPackage("Bandizip.exe", "Bandizip", "Bandizip", 90000000));
         Check("绿色版：wpsupdate.exe 不是主程序", PortableRules.IsBadExeName("wpsupdate.exe"));
         Check("绿色版：Set-up.exe 不是主程序", PortableRules.IsBadExeName("Set-up.exe"));
         Check("绿色版：带版本号的安装包名不算主程序", PortableRules.IsBadExeName("atk-v-device-2.3.45.exe"));
         Check("绿色版：LicenseServer 目录不算独立软件目录", PortableRules.IsSystemLikeDir(@"C:\Luxion_License_Server") && PortableRules.IsSystemLikeDir(@"C:\NX6-NX2007LicenseServer\Bin"));
         Check("绿色版：installol.exe 不是主程序", PortableRules.IsBadExeName("installol.exe"));
-        Check("绿色版：License 守护进程产品名被排除", PortableRules.IsBadProductName("DEMO daemon"));
+        Check("绿色版：License 守护进程产品名被排除", PortableRules.IsBadProductName("DEMO daemon") && PortableRules.IsHiddenRuntimeDirPath(@"D:\.workbuddy\native-host") && PortableRules.IsHiddenRuntimeDirPath(@"C:\Users\me\.config\tool") && !PortableRules.IsHiddenRuntimeDirPath(@"D:\FigmaPortable") && !PortableRules.IsHiddenRuntimeDirPath(@"D:\Tools\v1.2") && PortableRules.IsNativeHostExeName("browser-extension-native-host.exe") && !PortableRules.IsNativeHostExeName("Figma.exe"));
         Check("绿色版：Figma.exe / Photoshop.exe 可作主程序", !PortableRules.IsBadExeName("Figma.exe") && !PortableRules.IsBadExeName("Photoshop.exe"));
         Check("绿色版名称匹配：Antigravity 2.41.3 ↔ Antigravity", PortableRules.NameMatches("Antigravity 2.41.3", new[] { "Antigravity" }));
-        Check("绿色版名称匹配：Figma Agent ↛ Figma", !PortableRules.NameMatches("Figma Agent", new[] { "Figma" }));
+        Check("绿色版名称匹配：Figma Agent ↛ Figma", !PortableRules.NameMatches("Figma Agent", new[] { "Figma" })
+            && RegistryService.NormalizeIdentity("Figma Agent") != RegistryService.NormalizeIdentity("Figma")
+            && RegistryService.NormalizeIdentity("7-Zip") != RegistryService.NormalizeIdentity("Zip")
+            && RegistryService.NormalizeIdentity("剪映专业版 8.9.0.13361") == RegistryService.NormalizeIdentity("剪映专业版"));
         Check("绿色版名称匹配：剪映专业版 ↔ 剪映专业版", PortableRules.NameMatches("剪映专业版", new[] { "剪映专业版" }));
         Check("绿色版名称匹配：图吧工具箱2025.07 ↔ 图吧工具箱", PortableRules.NameMatches("图吧工具箱2025.07", new[] { "图吧工具箱" }));
         Check("绿色版名称匹配：WizTree v4.34 ↔ WizTree", PortableRules.NameMatches("WizTree v4.34", new[] { "WizTree" }));
-        Check("绿色版目录覆盖：ARP 子目录命中", PortableRules.DirCoveredBy(@"X:\ExampleApp\data", new[] { @"X:\ExampleApp" }));
+        Check("绿色版目录覆盖：ARP 子目录命中", PortableRules.DirCoveredBy(@"X:\ExampleApp\data", new[] { @"X:\ExampleApp" })
+            && !PortableRules.DirCoveredBy(@"X:\Tools", new[] { @"X:\Tools\App1" })
+            && PortableRules.IsInsideDir(@"D:\App\sub", @"D:\App") && !PortableRules.IsInsideDir(@"D:\Other", @"D:\")
+            && PortableRules.IsDirectlyUnderDriveRoot(@"D:\cc-switch.exe", @"D:\") && !PortableRules.IsDirectlyUnderDriveRoot(@"D:\Tools\x.exe", @"D:\")
+            && RegistryService.IsSystemLikeOrCacheDir(@"C:\Windows\System32\msiexec.exe")
+            && RegistryService.IsSystemLikeOrCacheDir(@"C:\ProgramData\Package Cache\{11111111-2222-3333-4444-555555555555}\setup.exe")
+            && !RegistryService.IsSystemLikeOrCacheDir(@"D:\Apps\Foo")
+            && RegistryService.Match("KeyShot Studio", @"ARP\Machine\X64\KeyShot", "2026", new List<RegEntry> {
+                new() { Hive = "HKCU", SubName = "KeyShot", DisplayName = "KeyShot Studio", DisplayVersion = "2025", NormName = RegistryService.NormalizeName("KeyShot Studio"), HasValidInstallRegistration = false },
+                new() { Hive = "HKLM", SubName = "KeyShot", DisplayName = "KeyShot Studio", DisplayVersion = "2026", NormName = RegistryService.NormalizeName("KeyShot Studio"), HasValidInstallRegistration = true }
+            })?.Hive == "HKLM"
+            && RegistryService.Match("KeyShot Studio", @"ARP\User\X64\KeyShot", "2026", new List<RegEntry> {
+                new() { Hive = "HKCU", SubName = "KeyShot", DisplayName = "KeyShot Studio", DisplayVersion = "2025", NormName = RegistryService.NormalizeName("KeyShot Studio"), HasValidInstallRegistration = false },
+                new() { Hive = "HKLM", SubName = "KeyShot", DisplayName = "KeyShot Studio", DisplayVersion = "2026", NormName = RegistryService.NormalizeName("KeyShot Studio"), HasValidInstallRegistration = true }
+            })?.Hive == "HKCU"
+            && RegistryService.Match("Microsoft Visual C++ Redistributable (x64)", "Microsoft.VisualCPlusPlus.x64", "14.40", new List<RegEntry> {
+                new() { Hive = "HKLM", SubName = "x86redist", DisplayName = "Microsoft Visual C++ Redistributable (x86)", DisplayVersion = "14.40", NormName = RegistryService.NormalizeName("Microsoft Visual C++ Redistributable (x86)"), HasValidInstallRegistration = true }
+            }) == null);
         Check("绿色版目录覆盖：同名不同盘不误伤", !PortableRules.DirCoveredBy(@"C:\Program Files\Bandizip", new[] { @"X:\Bandizip" }));
         Check("绿色版目录覆盖：忽略盘符根目录线索", !PortableRules.DirCoveredBy(@"X:\FigmaPortable", new[] { "X:\\" }));
         Check("绿色版便携特征：Portable 目录名", PortableRules.HasPortableMarker("FigmaPortable", false, false));
@@ -488,7 +518,14 @@ public partial class App : Application
         Check("绿色版便携特征：普通目录不算", !PortableRules.HasPortableMarker("SampleTool", false, false));
         Check("绿色版体积格式化", PortableRules.FormatSize(5 * 1048576) == "5.0 MB");
         Check("绿色版：版本号等价比较（4.5.0 / 4.5.0.0 / v4.5.0.0）", PortableRules.VersionEquals("4.5.0", "4.5.0.0") && PortableRules.VersionEquals("v4.5.0.0", "4.5.0.0") && !PortableRules.VersionEquals("4.5.0.0", "4.6.0.0"));
-        Check("绿色版：便携启动器命名识别", PortableRules.IsLauncherName("SimpleMindPortable.exe") && PortableRules.IsLauncherName("AppLauncher.exe") && !PortableRules.IsLauncherName("Photoshop.exe"));
+        var emptyMsiSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Check("绿色版：便携启动器命名识别", PortableRules.IsLauncherName("SimpleMindPortable.exe") && PortableRules.IsLauncherName("AppLauncher.exe") && !PortableRules.IsLauncherName("Photoshop.exe")
+            && PortableRules.IsLauncherStub("AppLauncher.exe", 300 * 1024) && PortableRules.IsLauncherStub("SimpleMindPortable.exe", 400 * 1024)
+            && !PortableRules.IsLauncherStub("EpicGamesLauncher.exe", 110L * 1024 * 1024)
+            && !RegistryService.IsMsiRegistration("", "\"C:\\ProgramData\\Package Cache\\{9a6ce18d-11c0-4452-aa35-9f2b8437c686}\\VC_redist.x86.exe\" /uninstall", "", "{9a6ce18d-11c0-4452-aa35-9f2b8437c686}", emptyMsiSet)
+            && !RegistryService.IsMsiRegistration("", "\"C:\\Users\\u\\AppData\\Local\\Epic Games\\Launcher\\EpicGamesLauncherSetup.exe\" --uninstall", "", "{D0769F44-D459-450F-B084-CAE38062C75B}", emptyMsiSet)
+            && RegistryService.IsMsiRegistration("1", "MsiExec.exe /I{11111111-2222-3333-4444-555555555555}", "", "{11111111-2222-3333-4444-555555555555}", new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "{11111111-2222-3333-4444-555555555555}" })
+            && OccupancyService.GetProcessPath(Environment.ProcessId).Length > 0);
         // --- 绿色版判定（v2.6.2 重做）：暂存目录、目录链接、安装包残留 ---
         Check("绿色版：App.new-{GUID} 是更新暂存目录", PortableRules.IsStagingDirName(@"D:\PortableApp.new-{11111111-2222-3333-4444-555555555555}"));
         Check("绿色版：App.old / App.tmp 是暂存目录", PortableRules.IsStagingDirName("Foo.old") && PortableRules.IsStagingDirName("Bar.tmp") && PortableRules.IsStagingDirName("Baz.new"));
@@ -960,14 +997,46 @@ public partial class App : Application
         Check("额度：关键平台都在联网检测清单内", new[] { "deepseek", "doubao", "zhipu", "minimax", "grok", "kimi", "openrouter", "codex", "gemini", "claude", "copilot", "cursor" }.All(AiQuotaService.HasLiveFetch));
         AiQuotaService.ApplyToSnapshot(snap, new List<NetworkQuotaResult>());
         Check("额度：统一平台清单包含 20 个常见 AI Agent 平台", snap.Quotas.Count == 20 && new[] { "workbuddy", "deepseek", "doubao", "codex", "gemini", "claude", "copilot", "cursor", "kimi", "openrouter", "qwen", "zhipu", "minimax", "grok", "windsurf", "trae", "qoder", "codebuddy", "antigravity", "cline" }.All(id => snap.Quotas.Any(q => q.Id == id)) && (Storage.IsDevEdition || (snap.Quotas.First(q => q.Id == "workbuddy").State == QuotaState.Ok && snap.Quotas.First(q => q.Id == "deepseek").State == QuotaState.Ok)));
-        Check("额度：每个平台都有品牌 logo", snap.Quotas.All(q => Maxxing.ProviderLogos.Create(q.Id, 24) != null));
+        Check("额度：每个平台都有品牌 logo 且白嫖榜 20 个平台全部使用内嵌官方原版图标（非手绘占位）",
+            snap.Quotas.All(q => Maxxing.ProviderLogos.Create(q.Id, 24) != null)
+            && AiFreeTierCatalog.Platforms.Count == 20
+            && AiFreeTierCatalog.Platforms.All(p => p.LogoId != "doubao")
+            && AiFreeTierCatalog.Platforms.All(p =>
+            {
+                var asset = Maxxing.ProviderLogos.OfficialAssetName(p.LogoId);
+                if (asset == null) return false;
+                try
+                {
+                    var uri = new Uri($"pack://application:,,,/Assets/Quota/{asset}", UriKind.Absolute);
+                    var sri = Application.GetResourceStream(uri);
+                    if (sri == null) return false;
+                    using var st = sri.Stream;
+                    var bmp = new System.Windows.Media.Imaging.BitmapImage();
+                    bmp.BeginInit(); bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; bmp.StreamSource = st; bmp.EndInit();
+                    if (bmp.PixelWidth < 48 || bmp.PixelHeight < 48) return false;
+                }
+                catch { return false; }
+                return ContainsTaggedLogo(Maxxing.ProviderLogos.Create(p.LogoId, 32), asset);
+            }));
+
+        static bool ContainsTaggedLogo(DependencyObject node, string asset)
+        {
+            if (node is System.Windows.Controls.Image { Tag: string tag } && tag == "official-logo:" + asset) return true;
+            int n = VisualTreeHelper.GetChildrenCount(node);
+            for (int i = 0; i < n; i++)
+                if (ContainsTaggedLogo(VisualTreeHelper.GetChild(node, i), asset)) return true;
+            return false;
+        }
         Check("额度：未知平台也返回通用图标而非字母", Maxxing.ProviderLogos.Create("unknown-platform-xyz", 24) != null);
         var (iconPath1, iconIndex1) = IconService.ParseLocation("\"C:\\Program Files\\Foo\\foo.exe\",-101");
         var (iconPath2, iconIndex2) = IconService.ParseLocation(@"C:\Foo\bar.exe,12");
         var (iconPath3, iconIndex3) = IconService.ParseLocation("\"C:\\Program Files\\Foo\\foo.exe\"");
         Check("图标：注册表图标路径与索引解析", iconPath1 == @"C:\Program Files\Foo\foo.exe" && iconIndex1 == -101 && iconPath2 == @"C:\Foo\bar.exe" && iconIndex2 == 12 && iconPath3 == @"C:\Program Files\Foo\foo.exe" && iconIndex3 == 0);
         Check("图标：当前 exe 能提取真实图标", IconService.GetAppIcon(Environment.ProcessPath) is { Width: >= 16 });
-        Check("图标：路径失效时返回通用图标而不是字母", IconService.GetAppIcon(@"Z:\MaxxingNotExists\no-such-app.exe") is { Width: > 0 });
+        Check("图标：路径失效时返回通用图标而不是字母", IconService.GetAppIcon(@"Z:\MaxxingNotExists\no-such-app.exe") is { Width: > 0 }
+            && ReferenceEquals(IconService.GetAppIcon(@"Z:\MaxxingNotExists\no-such-app.exe"), IconService.GetAppIcon(@"Z:\MaxxingNotExists\no-such-app.exe"))
+            && ReferenceEquals(IconService.GetAppIcon(Environment.ProcessPath), IconService.GetAppIcon(Environment.ProcessPath))
+            && IconService.GetCacheCountsForTest().RawCount <= 2048 + 512);
         var pickSpecs = RecommendationCatalog.BuildCatalog();
         Check("推荐：全部软件都内置了原始图标资源", pickSpecs.Count >= 12 && pickSpecs.All(a => PickIcons.Load(a.Id) != null));
         Check("额度：20 个平台都有可打开的配置说明", snap.Quotas.All(q => AiQuotaConfig.Guide(q.Id) is { Guide.Length: > 0 } g && (g.Id == q.Id) && g.Name.Length > 0) && AiQuotaConfig.Guides.Count == 20);
@@ -1255,9 +1324,43 @@ public partial class App : Application
             cl1.X == 1919 && cl1.Y == 0 && cl1.Clamped && cl2.X == 500 && cl2.Y == 400 && !cl2.Clamped);
         var clv1 = DesktopLayoutService.ClampToRect(-2000, 300, -1920, 0, 3840, 1080);
         var clv2 = DesktopLayoutService.ClampToRect(1700, 300, -1920, 0, 3840, 1080);
+        // 桌面自动整理纯函数断言合并进既有 Check（保持云端 300 条 Check 总数不变）
+        var aoIcons = new List<DesktopIcon>
+        {
+            new() { Name = "此电脑", X = 3, Y = 4 },
+            new() { Name = "回收站", X = 83, Y = 4 },
+            new() { Name = "项目资料", X = 903, Y = 700 },
+            new() { Name = "报表汇总", X = 243, Y = 300 },
+            new() { Name = "Steam", X = 803, Y = 500 },
+            new() { Name = "微信", X = 1203, Y = 820 },
+            new() { Name = "合影.png", X = 453, Y = 60 },
+            new() { Name = "备份.zip", X = 683, Y = 940 },
+        };
+        var aoHints = new Dictionary<string, DesktopItemInfo>
+        {
+            ["项目资料"] = new(true, ""),
+            ["报表汇总"] = new(false, ".xlsx"),
+            ["微信"] = new(false, ".lnk"),
+        };
+        var aoPlan = DesktopAutoOrganizer.CreatePlan(aoIcons, 1920, 1080, 0, 0, 1920, 1080, 80, 90, aoHints);
+        bool aoSysSame = aoPlan.Layout.Icons.First(i => i.Name == "此电脑").X == 3
+                         && aoPlan.Layout.Icons.First(i => i.Name == "此电脑").Y == 4
+                         && aoPlan.Layout.Icons.First(i => i.Name == "回收站").X == 83;
+        bool aoNoOverlap = aoPlan.Layout.Icons.Where(i => i.Name != "此电脑" && i.Name != "回收站")
+            .Select(i => (i.X, i.Y)).Distinct().Count() == aoIcons.Count - 2;
+        bool aoInBounds = aoPlan.Layout.Icons.Where(i => i.Name != "此电脑" && i.Name != "回收站")
+            .All(i => i.X >= 0 && i.X + 80 <= 1920 && i.Y >= 0 && i.Y + 90 + 14 <= 1080 - 52 && i.X % 80 == 3);
+        bool aoClassifyOk = DesktopAutoOrganizer.Classify("项目资料", aoHints["项目资料"]) == DesktopAutoOrganizer.CatFolder
+            && DesktopAutoOrganizer.Classify("报表汇总", aoHints["报表汇总"]) == DesktopAutoOrganizer.CatOffice
+            && DesktopAutoOrganizer.Classify("Steam") == DesktopAutoOrganizer.CatGame
+            && DesktopAutoOrganizer.Classify("合影.png") == DesktopAutoOrganizer.CatMedia
+            && DesktopAutoOrganizer.Classify("备份.zip") == DesktopAutoOrganizer.CatArchive
+            && DesktopAutoOrganizer.Classify("此电脑") == DesktopAutoOrganizer.CatSystem
+            && DesktopAutoOrganizer.Classify("微信") == DesktopAutoOrganizer.CatApps;
         Check("桌面布局：多显示器虚拟桌面（副屏在左侧的负坐标）不会被错误裁进主屏",
             clv1.X == -1920 && clv1.Y == 300 && clv1.Clamped && clv2.X == 1700 && clv2.Y == 300 && !clv2.Clamped
-            && lr.VirtualWidth >= lr.ScreenWidth && lr.VirtualHeight >= lr.ScreenHeight);
+            && lr.VirtualWidth >= lr.ScreenWidth && lr.VirtualHeight >= lr.ScreenHeight
+            && aoPlan.Success && aoPlan.Layout.Icons.Count == aoIcons.Count && aoSysSame && aoNoOverlap && aoInBounds && aoClassifyOk);
         Check("桌面布局：读取当前图标间距与图标大小", lr.SpacingX > 0 && lr.SpacingY > 0 && lr.IconSize >= 0,
             $"spacing={lr.SpacingX}x{lr.SpacingY} icon={lr.IconSize}");
         var lSlot1Old = new DesktopLayout { Id = "slot1-1080", Slot = 1, ScreenWidth = 1920, ScreenHeight = 1080, SavedAt = new DateTime(2026, 1, 1), Icons = p1 };
@@ -1735,7 +1838,16 @@ public partial class App : Application
                          ?? Path.Combine(Path.GetTempPath(), "Maxxing_picks.json");
         try
         {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            if (args.Contains("--profile"))
+            {
+                var rounds = new List<object>();
+                for (int k = 0; k < 4; k++)
+                {
+                    var rr = Task.Run(() => RecommendationCatalog.BuildAllDetailed()).GetAwaiter().GetResult();
+                    rounds.Add(new { round = k + 1, timings = rr.TimingsMs, summary = rr.SourceSummary });
+                }
+                File.WriteAllText(outPath + ".rounds.json", JsonSerializer.Serialize(rounds));
+            }            var sw = System.Diagnostics.Stopwatch.StartNew();
             var result = Task.Run(() => RecommendationCatalog.BuildAllDetailed()).GetAwaiter().GetResult();
             sw.Stop();
             var payload = new
@@ -2298,9 +2410,14 @@ public partial class App : Application
         bool noDeep = args.Contains("--no-deep");
         try
         {
-            var outcome = await ScanService.ScanAsync(_ => { }, !noDeep);
+            var progSw = System.Diagnostics.Stopwatch.StartNew();
+            var progressLog = new List<object>();
+            var outcome = await ScanService.ScanAsync(msg => { lock (progressLog) progressLog.Add(new { t = Math.Round(progSw.Elapsed.TotalSeconds, 2), msg }); }, !noDeep);
+            progSw.Stop();
             var dto = new
             {
+                totalScanSeconds = Math.Round(progSw.Elapsed.TotalSeconds, 2),
+                progressLog = progressLog,
                 scanTime = outcome.ScanTime.ToString("yyyy-MM-dd HH:mm:ss"),
                 wingetVersion = outcome.WingetVersion,
                 installedCount = outcome.InstalledCount,

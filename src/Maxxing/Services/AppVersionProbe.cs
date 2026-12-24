@@ -66,6 +66,8 @@ public static class AppVersionProbe
             CollectExes(res, dir, loc, displayName, id, reg);
         }
 
+        CollectDotNetRuntimeDirs(res, id, displayName);
+
         if (reg != null)
         {
             var rv = VersionMath.SanitizeVersion(reg.DisplayVersion);
@@ -75,6 +77,68 @@ public static class AppVersionProbe
 
         PickEffective(res);
         return res;
+    }
+
+    /// <summary>
+    /// .NET 运行时（ASP.NET Core / Windows Desktop / .NET Runtime）版本溯源：
+    /// 不读 Package Cache 卸载安装包的版本号，而是读取真实运行时共享框架目录 dotnet\shared\&lt;Framework&gt;\&lt;版本&gt; 下已安装的版本。
+    /// </summary>
+    private static void CollectDotNetRuntimeDirs(InstallProbeResult res, string id, string displayName)
+    {
+        string il = (id ?? "").ToLowerInvariant();
+        string dl = (displayName ?? "").ToLowerInvariant();
+        string? folder = null;
+        if (il.Contains("aspnetcore") || dl.Contains("asp.net core")) folder = "Microsoft.AspNetCore.App";
+        else if (il.Contains("desktopruntime") || dl.Contains("windows desktop runtime")) folder = "Microsoft.WindowsDesktop.App";
+        else if (il.StartsWith("microsoft.dotnet.runtime.", StringComparison.OrdinalIgnoreCase) || il.EndsWith(".net.runtime", StringComparison.OrdinalIgnoreCase)
+                 || dl.StartsWith(".net runtime") || dl.StartsWith("microsoft .net runtime")) folder = "Microsoft.NETCore.App";
+        if (folder == null) return;
+
+        var roots = new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet", "shared", folder),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "dotnet", "shared", folder),
+        };
+        foreach (var root in roots)
+        {
+            try
+            {
+                if (!Directory.Exists(root)) continue;
+                foreach (var sub in Directory.GetDirectories(root))
+                {
+                    string name = Path.GetFileName(sub.TrimEnd('\\'));
+                    if (!Version.TryParse(name, out var v)) continue;
+                    string norm = $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
+                    res.Facts.Add(new VersionFact
+                    {
+                        Version = norm,
+                        Kind = "versiondir",
+                        Label = ".NET 运行时共享框架目录",
+                        Detail = sub,
+                        Rank = 85,
+                    });
+                }
+            }
+            catch { }
+        }
+    }
+
+    private static bool IsZeroBuildPlaceholder(string v)
+    {
+        var m = Regex.Match(v ?? "", @"^\s*v?(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?\s*$", RegexOptions.IgnoreCase);
+        if (!m.Success) return false;
+        long build = m.Groups[3].Success ? long.Parse(m.Groups[3].Value) : 0;
+        long rev = m.Groups[4].Success ? long.Parse(m.Groups[4].Value) : 0;
+        return build == 0 && rev == 0 && m.Groups[3].Success; // X.Y.0 / X.Y.0.0
+    }
+
+    private static bool HasNonZeroBuild(string v)
+    {
+        var m = Regex.Match(v ?? "", @"^\s*v?(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?\s*$", RegexOptions.IgnoreCase);
+        if (!m.Success) return false;
+        long build = m.Groups[3].Success ? long.Parse(m.Groups[3].Value) : 0;
+        long rev = m.Groups[4].Success ? long.Parse(m.Groups[4].Value) : 0;
+        return build > 0 || rev > 0;
     }
 
     private static void PickEffective(InstallProbeResult res)
@@ -90,8 +154,23 @@ public static class AppVersionProbe
                 if (c > 0 || (c == 0 && Order(f) > Order(best))) best = f;
             }
         }
-        best ??= res.Facts.FirstOrDefault(f => f.Kind == "mainexe");
-        best ??= res.Facts.FirstOrDefault(f => f.Kind == "registry");
+
+        if (best == null)
+        {
+            var exeFact = res.Facts.FirstOrDefault(f => f.Kind == "mainexe");
+            var regFact = res.Facts.FirstOrDefault(f => f.Kind == "registry");
+            if (exeFact != null && regFact != null)
+            {
+                // Orca 类 Electron 壳：exe 文件版本恒为写死的 1.4.0，而 ARP DisplayVersion 是真实补丁版本 1.4.316。
+                // 若 exe 是无补丁的 X.Y.0 占位号而 ARP 有具体补丁号，或两者主/次版本线一致（winget 本身按 ARP 版本比对），以注册表为准防死循环。
+                if ((IsZeroBuildPlaceholder(exeFact.Version) && HasNonZeroBuild(regFact.Version))
+                    || VersionMath.SameMajorMinor(exeFact.Version, regFact.Version))
+                    best = regFact;
+                else
+                    best = exeFact;
+            }
+            else best = exeFact ?? regFact;
+        }
         res.Effective = best;
     }
 
@@ -267,6 +346,8 @@ public static class AppVersionProbe
         AddDir(Path.Combine(dir, "app", "launcher"));
         AddDir(Path.Combine(dir, "launcher"));
         AddDir(Path.Combine(dir, "bin"));
+        AddDir(Path.Combine(dir, "program"));
+        AddDir(Path.Combine(dir, "program64"));
 
         string iconExe = "";
         if (reg != null)
@@ -281,6 +362,7 @@ public static class AppVersionProbe
         int bestScore = 0;
         foreach (var exe in exes.Distinct(StringComparer.OrdinalIgnoreCase))
         {
+            if (RegistryService.IsSystemLikeOrCacheDir(exe) || InstallLocator.IsWindowsTree(exe)) continue;
             string name, stemNorm;
             try
             {
@@ -333,8 +415,8 @@ public static class AppVersionProbe
         try
         {
             var vi = FileVersionInfo.GetVersionInfo(exePath);
-            var v = vi.FileVersion;
-            if (string.IsNullOrWhiteSpace(v)) v = vi.ProductVersion;
+            if (vi == null) return "";
+            var v = PortableDetector.ReadBestVersionString(vi);
             return VersionMath.SanitizeVersion(v);
         }
         catch { return ""; }

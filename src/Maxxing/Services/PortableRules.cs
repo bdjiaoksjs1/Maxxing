@@ -62,11 +62,89 @@ public static class PortableRules
         return BadProduct.IsMatch(name);
     }
 
+    private static readonly Regex StrictUninstaller = new(
+        @"^(?:unins\d{0,3}|uninstall|uninstaller|uninst)\.exe$" +
+        @"|^(?:uninstall|uninst)[\s_\-]+(?!monitor\b|helper\b).+\.exe$" +
+        @"|^卸载.+?\.exe$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     public static bool HasUninstallerName(string? fileName)
     {
         if (string.IsNullOrWhiteSpace(fileName)) return false;
-        var n = Path.GetFileName(fileName);
-        return Regex.IsMatch(n, @"(unins|uninstall|卸载|uninst)", RegexOptions.IgnoreCase);
+        return StrictUninstaller.IsMatch(Path.GetFileName(fileName));
+    }
+
+    /// <summary>严格单向子树包含：candidate 等于 rootDir 或位于 rootDir 内部（盘根不作整盘子树覆盖，防止 D:\ 误吞全 D 盘）。</summary>
+    public static bool IsInsideDir(string? candidate, string? rootDir)
+    {
+        if (string.IsNullOrWhiteSpace(candidate) || string.IsNullOrWhiteSpace(rootDir)) return false;
+        try
+        {
+            string c = NormalizeFullPath(candidate);
+            string r = NormalizeFullPath(rootDir);
+            if (c.Length <= 3 || r.Length <= 3) return false;
+            return c.Equals(r, StringComparison.OrdinalIgnoreCase)
+                || c.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
+    /// <summary>文件是否直接位于某盘根安装目录下（用于 CC Switch 装在 D:\ 根目录、cc-switch.exe 直属 D:\ 的精确归属）。</summary>
+    public static bool IsDirectlyUnderDriveRoot(string? filePath, string? driveRootDir)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || string.IsNullOrWhiteSpace(driveRootDir)) return false;
+        try
+        {
+            string r = NormalizeFullPath(driveRootDir).TrimEnd('\\');
+            if (r.Length != 2 || !char.IsLetter(r[0]) || r[1] != ':') return false;
+            string? parent = Path.GetDirectoryName(NormalizeFullPath(filePath))?.TrimEnd('\\');
+            return !string.IsNullOrEmpty(parent) && parent.Equals(r, StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
+    private static string NormalizeFullPath(string raw)
+    {
+        string s = raw.Trim().Trim('"');
+        try { s = Environment.ExpandEnvironmentVariables(s); } catch { }
+        return Path.GetFullPath(s).TrimEnd('\\');
+    }
+
+    private static readonly Regex InstallerVersionName = new(
+        @"(?:^|[_\-. ])(?:win64|win32|x64|x86_64|x86|windows)[_\-. ].*?\d+\.\d+" +
+        @"|(?:setup|installer)[_\-. ]*\d+\.\d+",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// 判断一个文件是否像“下载后未清理的官方安装包”（如 keyshot_win64_2023.1_12.0.0.184.exe，体积大于 80MB）。
+    /// 普通主程序（Bandizip.exe / Figma.exe / keyshot.exe）不命中，避免误杀。
+    /// </summary>
+    public static bool LooksLikeInstallerPackage(string? fileName, string? productName, string? fileDesc, long sizeBytes)
+    {
+        if (string.IsNullOrWhiteSpace(fileName) || sizeBytes < 80L * 1024 * 1024) return false;
+        string fn = Path.GetFileName(fileName);
+        if (InstallerVersionName.IsMatch(fn)) return true;
+        string meta = ((productName ?? "") + " " + (fileDesc ?? "")).ToLowerInvariant();
+        if ((meta.Contains("installer") || meta.Contains("安装程序")) && Regex.IsMatch(fn, @"\d+\.\d+"))
+            return true;
+        return false;
+    }
+
+    /// <summary>标准 PortableApps.com 包结构（App\AppInfo\AppInfo.ini，或 App 子目录 + 根目录 *Portable.exe 启动器）。</summary>
+    public static bool HasPortableAppsStructure(string? dir)
+    {
+        if (string.IsNullOrWhiteSpace(dir)) return false;
+        try
+        {
+            if (File.Exists(Path.Combine(dir, "App", "AppInfo", "AppInfo.ini"))) return true;
+            if (Directory.Exists(Path.Combine(dir, "App")))
+            {
+                foreach (var f in Directory.EnumerateFiles(dir, "*Portable.exe", SearchOption.TopDirectoryOnly))
+                    if (!Path.GetFileName(f).StartsWith("Uninstall", StringComparison.OrdinalIgnoreCase)) return true;
+            }
+        }
+        catch { }
+        return false;
     }
 
     /// <summary>归一化名称（去掉版本数字、括号、空格、标点），用于和卸载注册表 / winget 名称比对。</summary>
@@ -97,16 +175,13 @@ public static class PortableRules
         return false;
     }
 
-    /// <summary>目录是否被某条卸载注册表记录指向（等于、位于其下、或是其上级）。</summary>
+    /// <summary>目录是否位于某条卸载注册表安装目录内（严格单向：子目录受覆盖，父目录不被子目录反向误伤）。</summary>
     public static bool DirCoveredBy(string dir, IEnumerable<string> arpDirs)
     {
-        if (string.IsNullOrWhiteSpace(dir)) return false;
-        var d = dir.Trim().TrimEnd('\\').ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(dir) || arpDirs == null) return false;
         foreach (var a0 in arpDirs)
         {
-            var a = a0.Trim().TrimEnd('\\').ToLowerInvariant();
-            if (a.Length <= 3) continue;
-            if (d == a || d.StartsWith(a + "\\") || a.StartsWith(d + "\\")) return true;
+            if (IsInsideDir(dir, a0)) return true;
         }
         return false;
     }
@@ -128,10 +203,53 @@ public static class PortableRules
     }
 
     /// <summary>启动器 / 引导 exe 的名字特征（如 SimpleMindPortable.exe），本身很小但能指向后面的主程序。</summary>
+    // 形如 .workbuddy / .config / .cache 等点开头的隐藏目录段属于软件私有配置/运行时目录，
+    // 其中的 exe（如浏览器扩展原生消息宿主）不是用户独立管理的绿色软件。
+    public static bool IsHiddenRuntimeDirPath(string? dirPath)
+    {
+        if (string.IsNullOrWhiteSpace(dirPath)) return false;
+        string s = dirPath.Trim();
+        int colonSlash = s.IndexOf(":\\", StringComparison.Ordinal);
+        string sub = colonSlash >= 0 ? s.Substring(colonSlash + 2) : s;
+        int start = 0;
+        while (start < sub.Length)
+        {
+            int sep = sub.IndexOfAny(new[] { '\\', '/' }, start);
+            int len = (sep < 0 ? sub.Length : sep) - start;
+            if (len >= 2 && sub[start] == '.' && sub[start + 1] != '.' && sub[start + 1] != '\\' && sub[start + 1] != '/')
+                return true;
+            if (sep < 0) break;
+            start = sep + 1;
+        }
+        return false;
+    }
+
+    public static bool IsNativeHostExeName(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName)) return false;
+        string name = Path.GetFileName(fileName).ToLowerInvariant();
+        return name == "native-host.exe" || name.EndsWith("-native-host.exe", StringComparison.Ordinal);
+    }
     public static bool IsLauncherName(string? fileName)
     {
         if (string.IsNullOrWhiteSpace(fileName)) return false;
         return Regex.IsMatch(Path.GetFileName(fileName), @"(portable|launcher|launch|start|run|引导|启动)", RegexOptions.IgnoreCase);
+    }
+
+    private static readonly Regex GenericStubStem = new(
+        @"^(launcher|launch|start|run|portable|app|application)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// 区分“便携式启动器空壳 stub”（如 SimpleMindPortable.exe、几十 KB 的 AppLauncher.exe）
+    /// 与官方主客户端本体（如 EpicGamesLauncher.exe 体积超过百 MB、Steam/游戏平台 Launcher 主程序本身名字就带 Launcher）。
+    /// 纯通用壳名（launcher/start/run 等）始终是壳；其它带品牌前缀的 launcher 名字仅在体积小于 8MB 时视作壳 stub。
+    /// </summary>
+    public static bool IsLauncherStub(string? fileName, long sizeBytes)
+    {
+        if (!IsLauncherName(fileName)) return false;
+        string stem = Path.GetFileNameWithoutExtension(fileName!);
+        if (GenericStubStem.IsMatch(stem)) return true;
+        return sizeBytes < 8L * 1024 * 1024;
     }
 
     /// <summary>比较两个版本号：4.5.0 / 4.5.0.0 / v4.5.0.0 视为相同；非数字版本退回字符串相等。</summary>

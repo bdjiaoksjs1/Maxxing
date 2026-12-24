@@ -57,6 +57,37 @@ public static class IconService
 
     private static readonly ConcurrentDictionary<string, ImageSource?> Cache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, ImageSource> AppCache = new(StringComparer.OrdinalIgnoreCase);
+    // 通用兜底图标的生成时间（短 TTL 30 秒）：避免找不到图标的软件在 UI 滚动/刷新时反复重扫磁盘、App Paths 与全部运行进程；
+    // 同时保证新安装软件最多 30 秒后即可自动刷新出真实图标，不会被永久卡在通用图标上。
+    private static readonly ConcurrentDictionary<string, DateTime> AppFallbackAt = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object TrimGate = new();
+
+    private static void TrimCachesIfNeeded()
+    {
+        lock (TrimGate)
+        {
+            // 容量有界淘汰，防止大量不同路径/候选组合的 BitmapSource 长期驻留内存导致工作集只涨不降
+            if (Cache.Count > 2048)
+            {
+                foreach (var k in Cache.Keys.Take(1024)) Cache.TryRemove(k, out _);
+            }
+            if (AppCache.Count > 1024)
+            {
+                foreach (var k in AppCache.Keys.Take(512))
+                {
+                    AppCache.TryRemove(k, out _);
+                    AppFallbackAt.TryRemove(k, out _);
+                }
+            }
+            if (AppFallbackAt.Count > 2048)
+            {
+                foreach (var k in AppFallbackAt.Keys.Take(1024)) AppFallbackAt.TryRemove(k, out _);
+            }
+        }
+    }
+
+    /// <summary>供自检断言读取缓存规模（验证缓存去重与容量上限，不暴露内部字典）。</summary>
+    public static (int RawCount, int AppCount) GetCacheCountsForTest() => (Cache.Count, AppCache.Count);
     private static volatile ImageSource? _generic;
     private static readonly object GenericGate = new();
 
@@ -124,18 +155,39 @@ public static class IconService
             .ToArray();
         if (list.Length == 0) return GetGenericAppIcon();
         string key = string.Join("|", list);
-        if (AppCache.TryGetValue(key, out var cached)) return cached;
+        if (AppCache.TryGetValue(key, out var cached))
+        {
+            if (!AppFallbackAt.ContainsKey(key)) return cached; // 真实图标长期复用
+            if (AppFallbackAt.TryGetValue(key, out var at) && (DateTime.UtcNow - at).TotalSeconds < 30)
+                return cached; // 兜底图标 30 秒短 TTL：避免 UI 每次重绘反复扫磁盘/注册表/进程
+        }
 
+        TrimCachesIfNeeded();
         foreach (var c in list)
         {
+            // 优先查共享缓存：同一图标在 GetIcon 与 GetAppIcon 之间只解码一份 BitmapSource、共享同一实例
+            if (Cache.TryGetValue(c, out var fromShared) && fromShared != null)
+            {
+                AppFallbackAt.TryRemove(key, out _);
+                AppCache[key] = fromShared;
+                return fromShared;
+            }
+
             var hit = ExtractFromCandidate(c, list);
             if (hit != null)
             {
+                // 若之前无 hints 的 GetIcon 已缓存 null，用更精确的命中覆盖，让两处共享同一份位图实例
+                Cache[c] = hit;
+                AppFallbackAt.TryRemove(key, out _);
                 AppCache[key] = hit;
                 return hit;
             }
         }
-        return GetGenericAppIcon();
+        // 找不到图标也写入缓存（带 30 秒过期时间戳），杜绝无图标项在列表刷新/滚动时反复磁盘与全进程枚举
+        var generic = GetGenericAppIcon();
+        AppCache[key] = generic;
+        AppFallbackAt[key] = DateTime.UtcNow;
+        return generic;
     }
 
     /// <summary>系统通用应用图标（只用于路径确实失效或没有图标资源的条目，不显示首字母）。</summary>
@@ -388,7 +440,7 @@ public static class IconService
                 {
                     try
                     {
-                        var path = p.MainModule?.FileName;
+                        var path = OccupancyService.GetProcessPath(p.Id, resolveFinal: false);
                         if (!string.IsNullOrEmpty(path) && File.Exists(path)) return path;
                     }
                     catch { }

@@ -79,10 +79,13 @@ public partial class MainWindow
         Dispatcher.BeginInvoke(new Action(CheckTodoReminders), DispatcherPriority.ApplicationIdle);
     }
 
+    private double TodoFont(string key)
+        => PageTodo != null && PageTodo.TryFindResource(key) is double d ? d : 14.0;
+
     private void ApplyTodoResponsive(bool compact)
     {
         if (TodoSideCol == null || TodoSideCard == null) return;
-        TodoSideCol.Width = new GridLength(compact ? 0 : 208);
+        TodoSideCol.Width = new GridLength(compact ? 0 : 268);
         TodoSideGap.Width = new GridLength(compact ? 0 : 16);
         TodoSideCard.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         TodoCompactViewCombo.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
@@ -109,9 +112,9 @@ public partial class MainWindow
             Grid.SetColumnSpan(TodoQuickControls, 1);
             TodoQuickControls.Margin = new Thickness(0);
             TodoQuickControls.HorizontalAlignment = HorizontalAlignment.Right;
-            TodoQuickNotePanel.Margin = new Thickness(44, 8, 0, 0);
-            TodoQuickOptionsGrid.Margin = new Thickness(44, 8, 0, 0);
-            TxtTodoQuickHint.Margin = new Thickness(44, 7, 0, 0);
+            TodoQuickNotePanel.Margin = new Thickness(54, 8, 0, 0);
+            TodoQuickOptionsGrid.Margin = new Thickness(54, 8, 0, 0);
+            TxtTodoQuickHint.Margin = new Thickness(54, 7, 0, 0);
         }
     }
 
@@ -219,9 +222,9 @@ public partial class MainWindow
             TodoListsPanel.Children.Add(new TextBlock
             {
                 Text = "还没有自定义清单\n点右上角「新建」建一个",
-                FontSize = UiTokens.Micro,
+                FontSize = TodoFont("FontSizeMicro"),
                 Foreground = Brush("#97A4BC"),
-                LineHeight = 17,
+                LineHeight = 21,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(10, 3, 8, 4),
             });
@@ -272,7 +275,7 @@ public partial class MainWindow
             {
                 Text = glyph ?? "\uE8FD",
                 FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                FontSize = UiTokens.Body,
+                FontSize = TodoFont("FontSizeBody"),
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Opacity = 0.82,
@@ -301,7 +304,7 @@ public partial class MainWindow
         badge.Child = new TextBlock
         {
             Text = count.ToString(CultureInfo.InvariantCulture),
-            FontSize = UiTokens.Micro,
+            FontSize = TodoFont("FontSizeMicro"),
             FontWeight = FontWeights.SemiBold,
             Foreground = count > 0 ? Brush("#1E52D6") : Brush("#97A4BC"),
         };
@@ -515,7 +518,7 @@ public partial class MainWindow
                     Text = "可以识别：明天下午 3 点、周五、12 月 25 日、每天、#标签、!高、+清单",
                     // 这行在 1360 宽（默认窗口）下只差几个像素就会整行放不下：12.5 时末尾的「单」会被「备注」按钮盖住，
                     // 所以用 Micro（11.5）而不是 Caption，留出约 24px 余量
-                    FontSize = UiTokens.Micro,
+                    FontSize = TodoFont("FontSizeMicro"),
                     Foreground = Brush("#97A4BC"),
                     VerticalAlignment = VerticalAlignment.Center,
                 });
@@ -530,7 +533,7 @@ public partial class MainWindow
                     TodoQuickPreviewPanel.Children.Add(new TextBlock
                     {
                         Text = "按 Enter 直接添加为待办",
-                        FontSize = UiTokens.Caption,
+                        FontSize = TodoFont("FontSizeCaption"),
                         Foreground = Brush("#97A4BC"),
                         VerticalAlignment = VerticalAlignment.Center,
                     });
@@ -581,7 +584,7 @@ public partial class MainWindow
             {
                 Text = glyph,
                 FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                FontSize = UiTokens.Micro,
+                FontSize = TodoFont("FontSizeMicro"),
                 Foreground = Brush(fg),
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 4, 0),
@@ -590,7 +593,7 @@ public partial class MainWindow
         sp.Children.Add(new TextBlock
         {
             Text = text,
-            FontSize = UiTokens.Micro,
+            FontSize = TodoFont("FontSizeMicro"),
             FontWeight = FontWeights.SemiBold,
             Foreground = Brush(fg),
             VerticalAlignment = VerticalAlignment.Center,
@@ -661,14 +664,14 @@ public partial class MainWindow
             headStack.Children.Add(new TextBlock
             {
                 Text = section.Title,
-                FontSize = UiTokens.Caption,
+                FontSize = TodoFont("FontSizeCaption"),
                 FontWeight = FontWeights.SemiBold,
                 Foreground = Brush(section.IsOverdue ? "#C93B48" : section.IsCompleted ? "#0B6B4B" : "#566784"),
             });
             headStack.Children.Add(new TextBlock
             {
                 Text = section.Hint,
-                FontSize = UiTokens.Micro,
+                FontSize = TodoFont("FontSizeMicro"),
                 Foreground = Brush("#97A4BC"),
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(8, 0, 0, 0),
@@ -782,7 +785,7 @@ public partial class MainWindow
         card.Click += TodoRow_Click;
 
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -804,7 +807,7 @@ public partial class MainWindow
         var title = new TextBlock
         {
             Text = item.Title,
-            FontSize = UiTokens.Subtitle,
+            FontSize = TodoFont("FontSizeSubtitle"),
             FontWeight = FontWeights.SemiBold,
             Foreground = Brush(item.IsCompleted ? "#8A97AD" : "#17213A"),
             TextTrimming = TextTrimming.CharacterEllipsis,
@@ -825,14 +828,14 @@ public partial class MainWindow
             {
                 Text = "\uE70B",
                 FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                FontSize = UiTokens.Micro,
+                FontSize = TodoFont("FontSizeMicro"),
                 Foreground = Brush("#9AA7BE"),
                 VerticalAlignment = VerticalAlignment.Center,
             });
             var noteText = new TextBlock
             {
                 Text = noteLine,
-                FontSize = UiTokens.Caption,
+                FontSize = TodoFont("FontSizeCaption"),
                 Foreground = Brush("#7F8CA6"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -853,7 +856,7 @@ public partial class MainWindow
             string lcolor = list?.Color ?? "#2F6BFF";
             var gridSp = new StackPanel { Orientation = Orientation.Horizontal };
             gridSp.Children.Add(new Shapes.Ellipse { Width = 7, Height = 7, Fill = Brush(lcolor), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0) });
-            gridSp.Children.Add(new TextBlock { Text = lname, FontSize = UiTokens.Micro, FontWeight = FontWeights.SemiBold, Foreground = Brush("#5B6B86"), VerticalAlignment = VerticalAlignment.Center });
+            gridSp.Children.Add(new TextBlock { Text = lname, FontSize = TodoFont("FontSizeMicro"), FontWeight = FontWeights.SemiBold, Foreground = Brush("#5B6B86"), VerticalAlignment = VerticalAlignment.Center });
             meta.Children.Add(new Border
             {
                 Background = Brush("#F0F4FB"),

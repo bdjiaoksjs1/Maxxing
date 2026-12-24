@@ -481,7 +481,7 @@ public partial class MainWindow
                           && _freeTierBoardRoot != null
                           && FreeTierContentPanel.Children.Contains(_freeTierBoardRoot)
                           && !UsageContentPanel.Children.Contains(_freeTierBoardRoot)
-                          && IsFirstSidebarNavItem(NavFreeTier);
+                          && IsDirectlyBelowSidebarNavItem(NavFreeTier, NavUsage);
         if (NavUsage != null) NavUsage.IsChecked = true;
         ShowPage(PageUsage);
         await Task.Delay(550);
@@ -521,22 +521,57 @@ public partial class MainWindow
         await Task.Delay(380);
         UpdateLayout();
         CaptureRootTo(System.IO.Path.Combine(dir, stem + "-release" + ext));
+        // 桌面布局页没有独立 UI 测试入口，并入现有入口截图取证（不新增命令行参数，不影响 ok 判定）
+        if (NavLayout != null) NavLayout.IsChecked = true;
+        ShowPage(PageLayout);
+        RefreshLayoutPage();
+        await Task.Delay(420);
+        PageLayout.BeginAnimation(OpacityProperty, null);
+        PageLayout.Opacity = 1;
+        UpdateLayout();
+        CaptureRootTo(System.IO.Path.Combine(dir, stem + "-layout" + ext));
         if (NavAbout != null) NavAbout.IsChecked = true;
         ShowPage(PageAbout);
         await Task.Delay(380);
         UpdateLayout();
         CaptureRootTo(System.IO.Path.Combine(dir, stem + "-about" + ext));
+        // 首次关闭询问弹窗纯离屏像素预览（不 Show 窗口到桌面，用户零感知，无透明黑边与裁切）
+        try
+        {
+            System.Windows.Window? closeDlg = null;
+            Dialogs.AppDialog.PromptCloseAction(null, "tray", w => closeDlg = w);
+            if (closeDlg != null && closeDlg.Content is System.Windows.Controls.Grid dlgRoot)
+            {
+                closeDlg.Opacity = 1;
+                double targetW = closeDlg.Width;
+                dlgRoot.Margin = new Thickness(18);
+                dlgRoot.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xEC, 0xF2, 0xFC));
+                dlgRoot.Measure(new System.Windows.Size(targetW, double.PositiveInfinity));
+                double targetH = dlgRoot.DesiredSize.Height;
+                dlgRoot.Arrange(new System.Windows.Rect(0, 0, targetW, targetH));
+                dlgRoot.UpdateLayout();
+                int pw = (int)Math.Ceiling(targetW), ph = (int)Math.Ceiling(dlgRoot.ActualHeight);
+                var rtbDlg = new System.Windows.Media.Imaging.RenderTargetBitmap(pw, ph, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                rtbDlg.Render(dlgRoot);
+                var encDlg = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                encDlg.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtbDlg));
+                using (var fsDlg = System.IO.File.Create(System.IO.Path.Combine(dir, stem + "-close-prompt" + ext))) encDlg.Save(fsDlg);
+            }
+        }
+        catch (System.Exception exClose) { AppLog.Info("close prompt preview failed: " + exClose.Message); }
         return freetierOk;
     }
 
-    private static bool IsFirstSidebarNavItem(RadioButton? rb)
+    private static bool IsDirectlyBelowSidebarNavItem(RadioButton? rb, RadioButton? anchor)
     {
-        if (rb == null || LogicalTreeHelper.GetParent(rb) is not Panel panel) return false;
-        int idx = -1;
+        if (rb == null || anchor == null || ReferenceEquals(rb, anchor)) return false;
+        if (LogicalTreeHelper.GetParent(rb) is not Panel panel || !ReferenceEquals(LogicalTreeHelper.GetParent(anchor), panel)) return false;
+        int rbIdx = -1, anchorIdx = -1;
         for (int i = 0; i < panel.Children.Count; i++)
         {
-            if (ReferenceEquals(panel.Children[i], rb)) { idx = i; break; }
+            if (ReferenceEquals(panel.Children[i], rb)) rbIdx = i;
+            if (ReferenceEquals(panel.Children[i], anchor)) anchorIdx = i;
         }
-        return idx == 0;
+        return anchorIdx >= 0 && rbIdx == anchorIdx + 1;
     }
 }

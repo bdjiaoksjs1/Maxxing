@@ -40,6 +40,9 @@ public static class UsageTimeService
     private static Dictionary<string, DayUsage> _days = new(StringComparer.Ordinal);
     private static bool _loaded;
     private static bool _dirty;
+    private static int _revision;
+    private static readonly object SaveIoGate = new();
+    private static int _backgroundSaving;
     private static DateTime _lastSave = DateTime.MinValue;
     private static DateTime _lastTick = DateTime.MinValue;
     private static string _lastDate = "";
@@ -102,23 +105,57 @@ public static class UsageTimeService
 
     public static void SaveIfDue(bool force = false)
     {
+        string? json = null;
+        int revAtSnapshot = 0;
         lock (Gate)
         {
             if (SuppressSave) return;
             if (!_dirty) return;
             if (!force && (DateTime.UtcNow - _lastSave).TotalSeconds < 20) return;
-            _lastSave = DateTime.UtcNow;
-            _dirty = false;
+            // 只留最近 180 天，避免文件无限增长。清理动作修改了数据，记入新版本号。
+            var cutoff = DateTime.Today.AddDays(-180).ToString("yyyy-MM-dd");
+            bool pruned = false;
+            foreach (var key in _days.Keys.Where(k => string.CompareOrdinal(k, cutoff) < 0).ToList())
+            {
+                _days.Remove(key);
+                pruned = true;
+            }
+            if (pruned) _revision++;
+            revAtSnapshot = _revision;
+            json = JsonSerializer.Serialize(_days, JsonOpt);
+        }
+
+        // 磁盘写入放到 Gate 锁外，避免慢磁盘 IO 长时间占锁阻塞前台应用统计查询；
+        // 修复旧版 Bug：原代码在写盘前先把 _dirty=false 且吞掉异常，一旦写盘失败这 20 秒使用数据将永久丢失！
+        // 现在只有写盘成功且期间没有新的数据修订时才清除 _dirty；写失败保留 _dirty=true 下次自动重试。
+        lock (SaveIoGate)
+        {
             try
             {
                 Directory.CreateDirectory(Storage.DataDir);
-                // 只留最近 180 天，避免文件无限增长。
-                var cutoff = DateTime.Today.AddDays(-180).ToString("yyyy-MM-dd");
-                foreach (var key in _days.Keys.Where(k => string.CompareOrdinal(k, cutoff) < 0).ToList()) _days.Remove(key);
-                AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(_days, JsonOpt), Encoding.UTF8);
+                AtomicFile.WriteAllText(FilePath, json, Encoding.UTF8);
+                lock (Gate)
+                {
+                    if (_revision == revAtSnapshot) _dirty = false;
+                    _lastSave = DateTime.UtcNow;
+                }
             }
             catch { }
         }
+    }
+
+    /// <summary>
+    /// 供 UI 线程每秒 Tick 调用：把周期性落盘放到后台线程执行（带重入去重），杜绝 UI 线程每 20 秒同步序列化+写磁盘造成的卡顿。
+    /// 关闭程序时仍调用同步的 SaveIfDue(force: true) 保证数据落盘。
+    /// </summary>
+    public static void SaveIfDueInBackground()
+    {
+        if (Interlocked.CompareExchange(ref _backgroundSaving, 1, 0) != 0) return;
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try { SaveIfDue(false); }
+            finally { Interlocked.Exchange(ref _backgroundSaving, 0); }
+        });
     }
 
     /// <summary>每秒调用一次。返回当前前台应用名（空闲时为空）。</summary>
@@ -161,6 +198,7 @@ public static class UsageTimeService
             if (entry.Path.Length == 0) entry.Path = path;
             day.Hours[now.Hour] += elapsed;
             _dirty = true;
+            _revision++;
         }
         return name;
     }
@@ -296,7 +334,7 @@ public static class UsageTimeService
                 return ("", "", "");
             if (ProcMeta.TryGetValue(exe, out var m)) return (exe, m.Name, m.Path);
             string path = "";
-            try { path = p.MainModule?.FileName ?? ""; } catch { }
+            try { path = OccupancyService.GetProcessPath((int)pid, resolveFinal: false); } catch { }
             string title = FriendlyName(exe, path);
             ProcMeta[exe] = (title, path);
             return (exe, title, path);

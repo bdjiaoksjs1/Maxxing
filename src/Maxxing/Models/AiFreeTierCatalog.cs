@@ -136,7 +136,7 @@ public static class AiFreeTierCatalog
         new()
         {
             Id = "doubao", Name = "火山方舟", Vendor = "字节跳动", Category = "API 平台",
-            LogoId = "doubao", Accent = "#3D6FE8", Tagline = "模型最全的免费池：新户每模型 50 万 + 每日 500 万返还",
+            LogoId = "volcengine", Accent = "#3D6FE8", Tagline = "模型最全的免费池：新户每模型 50 万 + 每日 500 万返还",
             Daily = "协作奖励计划：每日每模型最多 500 万 tokens 返还（次日到账，30 天有效）",
             Monthly = "新户一次性每模型 50 万 tokens（累计 2500 万+）；协作奖励约 1.5 亿/月（仅 Doubao-Seed-Evolving）",
             Expiry = "新户包按活动规则；每日返还包 30 天有效",
@@ -470,7 +470,7 @@ public static class AiFreeTierCatalog
         new()
         {
             Id = "qwen", Name = "阿里云百炼（通义千问）", Vendor = "阿里云", Category = "API 平台",
-            LogoId = "qwen", Accent = "#6E5BFF", Tagline = "新户每模型 100 万 tokens，90 天有效",
+            LogoId = "bailian", Accent = "#6E5BFF", Tagline = "新户每模型 100 万 tokens，90 天有效",
             Daily = "无（OAuth 认证另有独立额度：每天 2,000 次调用）",
             Monthly = "每模型 100 万 tokens（一次性，90 天），常见模型约 20 款",
             Expiry = "开通起 90 天；仅华北 2（北京）地域",

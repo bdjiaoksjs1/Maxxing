@@ -640,7 +640,7 @@ public static class OccupancyService
         catch { return false; }
     }
 
-    public static string GetProcessPath(int pid)
+    public static string GetProcessPath(int pid, bool resolveFinal = true)
     {
         IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
         if (h == IntPtr.Zero) return "";
@@ -648,7 +648,7 @@ public static class OccupancyService
         {
             var sb = new StringBuilder(1024);
             uint size = (uint)sb.Capacity;
-            if (QueryFullProcessImageName(h, 0, sb, ref size)) return ResolveFinalPath(sb.ToString());
+            if (QueryFullProcessImageName(h, 0, sb, ref size)) { string raw = sb.ToString(); return resolveFinal ? ResolveFinalPath(raw) : raw; }
             return "";
         }
         finally { CloseHandle(h); }

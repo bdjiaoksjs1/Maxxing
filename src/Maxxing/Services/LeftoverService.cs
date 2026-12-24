@@ -196,7 +196,7 @@ public static class LeftoverService
             {
                 try
                 {
-                    var f = p.MainModule?.FileName;
+                    var f = OccupancyService.GetProcessPath(p.Id, resolveFinal: false);
                     if (!string.IsNullOrEmpty(f) && IsUnder(f, d))
                         return (true, $"「{p.ProcessName}」正在从旧目录里运行");
                 }
