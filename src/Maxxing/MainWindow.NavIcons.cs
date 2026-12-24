@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -67,6 +67,9 @@ public partial class MainWindow
                 }
                 if (btn.Template.FindName("icoCanvas", btn) is Canvas canvas)
                 {
+                    // 关键：画布带 ScaleTransform 缩放时，变换原点必须设为中心 (0.5,0.5)；
+                    // 默认 (0,0) 会让 24×24 画布绕左上角缩小，导致所有图标统一偏左上约 3px。
+                    canvas.RenderTransformOrigin = new Point(0.5, 0.5);
                     canvas.Children.Clear();
                     PopulateGlyph(canvas, theme.Glyph);
                 }
@@ -138,8 +141,8 @@ public partial class MainWindow
                 break;
 
             case "history":
-                AddCircle(canvas, 12, 12.5, 8.5);
-                AddPath(canvas, "M 12 7.6 L 12 12.5 L 15.4 14.5");
+                AddCircle(canvas, 12, 12, 8.5);
+                AddPath(canvas, "M 12 7.1 L 12 12 L 15.4 14");
                 break;
 
             case "leaf":
@@ -188,7 +191,7 @@ public partial class MainWindow
                 // 皇冠用饱满实心白填充，在金色渐变底座上极其醒目
                 var crown = new Path
                 {
-                    Data = Geometry.Parse("M 4 17.5 L 2.8 7.2 L 8.2 11.2 L 12 4.8 L 15.8 11.2 L 21.2 7.2 L 20 17.5 Z"),
+                    Data = Geometry.Parse("M 4 16.9 L 2.8 6.6 L 8.2 10.6 L 12 4.2 L 15.8 10.6 L 21.2 6.6 L 20 16.9 Z"),
                     Fill = NavGlyphWhite,
                     Stretch = Stretch.None,
                     Width = 24,
@@ -196,7 +199,7 @@ public partial class MainWindow
                     StrokeLineJoin = PenLineJoin.Round,
                 };
                 canvas.Children.Add(crown);
-                AddPath(canvas, "M 4.5 20.5 L 19.5 20.5");
+                AddPath(canvas, "M 4.5 19.8 L 19.5 19.8");
                 break;
             }
 

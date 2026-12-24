@@ -30,7 +30,7 @@
                                     <Border x:Name="iconTile" Width="30" Height="30" CornerRadius="9" Background="#EAF2FF" VerticalAlignment="Center" HorizontalAlignment="Center">
                                         <Grid>
                                             <TextBlock x:Name="ico" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" FontFamily="{DynamicResource FontFamilyIcon}" FontSize="16" Visibility="Collapsed" />
-                                            <Canvas x:Name="icoCanvas" Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Canvas x:Name="icoCanvas" Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
                                                 <Canvas.RenderTransform><ScaleTransform ScaleX="0.72" ScaleY="0.72" /></Canvas.RenderTransform>
                                             </Canvas>
                                         </Grid>
@@ -2628,7 +2628,7 @@
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="30,0,24,0">
                                                     <TextBlock Text="Maxxing" FontSize="44" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
                                                     <WrapPanel Margin="0,12,0,0">
-                                                        <TextBlock x:Name="TxtAboutVersion" Text="版本 3.3.22" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource BrandBrush}" VerticalAlignment="Center" />
+                                                        <TextBlock x:Name="TxtAboutVersion" Text="版本 3.3.23" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource BrandBrush}" VerticalAlignment="Center" />
                                                         <TextBlock x:Name="TxtUpdateCheckStatus" Text="" FontSize="16" Foreground="{DynamicResource TextTertiaryBrush}" Margin="12,0,0,0" VerticalAlignment="Center" />
                                                     </WrapPanel>
                                                     <WrapPanel Margin="0,18,0,0">
